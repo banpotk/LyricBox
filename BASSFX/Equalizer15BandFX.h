@@ -4,6 +4,8 @@
 #include "FX.h"
 #include <map>
 
+#include "Midi/Biquad.h"
+
 enum class EQFrequency15Range
 {
     Frequency25Hz,
@@ -47,6 +49,15 @@ public:
     void setStreamHandle(DWORD stream);
     void setBypass(bool b);
     void reset();
+
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+private:
+    static const int LX_BANDS = 15;
+    BiquadStereo mBands[LX_BANDS];
+    float  mApplied[LX_BANDS] = {0};
+    double mSr = 44100.0;
+    void applyLinuxParams();
 };
 
 #endif // Equalizer15BandFX_H

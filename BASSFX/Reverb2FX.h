@@ -3,6 +3,8 @@
 
 #include "FX.h"
 
+#include "Midi/Freeverb.h"
+
 class Reverb2FX : public FX
 {
 private:
@@ -36,6 +38,12 @@ public:
     void setStreamHandle(DWORD stream);
     void setBypass(bool b);
     void reset();
+
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+private:
+    Freeverb mVerb;
+    double   mSr = 44100.0;
 };
 
 #endif // REVERBFX2_H

@@ -5,9 +5,15 @@ SecondMonitorDialog::SecondMonitorDialog(QWidget *parent, LyricsWidget *lyr) :
     QDialog(parent),
     ui(new Ui::SecondMonitorDialog)
 {
+    // Keep this top-level surface alpha-capable before show(), so selecting a
+    // transparent background lets the desktop show through behind the lyrics.
+    setAttribute(Qt::WA_TranslucentBackground);
+
     bgWidget = new Background(this);
 
     ui->setupUi(this);
+
+    ui->lyr->setBackgroundWidget(bgWidget);
 
     ui->lyr->setTextFont(lyr->textFont());
     ui->lyr->setTextColor(lyr->textColor());

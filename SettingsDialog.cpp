@@ -1,9 +1,12 @@
 #include "SettingsDialog.h"
 #include "ui_SettingsDialog.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QStyle>
+#include <QStyleFactory>
 #include <QFontDialog>
 #include <QColorDialog>
 
@@ -16,13 +19,34 @@
 #include "Dialogs/Chorus2Dialog.h"
 #include "Dialogs/Reverb2Dialog.h"
 
+#if __has_include("Midi/HNKFile.h")
+#define have_hnk 1
+#else
+#define have_hnk 0
+#endif
+#if __has_include("Midi/EMKFile.h")
+#define have_emk 1
+#else
+#define have_emk 0
+#endif
+#if __has_include("Midi/SMDFile.h")
+#define have_smd 1
+#else
+#define have_smd 0
+#endif
+#if __has_include("Midi/MKKFile.h")
+#define have_mkk 1
+#else
+#define have_mkk 0
+#endif
+
 SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
     QDialog(parent),
     ui(new Ui::SettingsDialog)
 {
     ui->setupUi(this);
     this->mainWin = m;
-    settings = new QSettings(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    settings = new QSettings(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
     db = mainWin->database();
 
 
@@ -33,49 +57,64 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
         ui->spinSearch->setValue( mainWin->searchTimeout() );
         ui->spinPlaylist->setValue( mainWin->playlistTimout() );
 
+        { // Appearance / Theme (เก็บใน LyricBox.conf เหมือนค่าตั้งค่าอื่น ๆ)
+            QString theme = settings->value("Theme", "System").toString();
+            int themeIndex = (theme == "Light") ? 1 : (theme == "Dark") ? 2 : 0;
+            ui->cbTheme->setCurrentIndex(themeIndex);
+        }
+
 //        int bg = settings->value("BackgroundType", 0).toInt();
 //        QString color = settings->value("BackgroundColor", "#525252").toString();
 //        QString img = settings->value("BackgroundImage", "").toString();
 
+#if !have_hnk && !have_emk && !have_smd && !have_mkk
+    	ui->leHNKPath->setVisible(false);
+	    ui->btnHNKPath->setVisible(false);
+	    ui->label_22->setVisible(false);
+	    ui->leEMKPath->setVisible(false);
+	    ui->btnEMKPath->setVisible(false);
+	    ui->label_26->setVisible(false);
+	    ui->btnUpdateEMK->setVisible(false);
+	    ui->leSMDPath->setVisible(false);
+	    ui->btnSMDPath->setVisible(false);
+	    ui->label_27->setVisible(false);
+	    ui->btnUpdateSMD->setVisible(false);
+	    ui->leMKKPath->setVisible(false);
+	    ui->btnMKKPath->setVisible(false);
+	    ui->label_28->setVisible(false);
+	    ui->btnUpdateMKK->setVisible(false);
+	    ui->btnUpdateHNK->setVisible(false);
+#endif
+
         ui->lbBgColor->setText(mainWin->backgroundWidget()->backgroundColor().name());
         ui->lbBgColor->setStyleSheet("background-color : " + ui->lbBgColor->text());
         ui->leBgImgPath->setText(mainWin->backgroundWidget()->backgroundImage());
+        ui->sliderBgTransparency->setValue(mainWin->backgroundWidget()->backgroundTransparency());
+        ui->lbBgTransparencyValue->setText(QString::number(ui->sliderBgTransparency->value()) + "%");
         switch (mainWin->backgroundWidget()->backgroundType()) {
         case Background::Color:
             ui->radioBgColor->setChecked(true);
-            ui->lbBgImgN->setEnabled(false);
-            ui->btnBgImg->setEnabled(false);
-            ui->leBgImgPath->setEnabled(false);
+            setBackgroundControls(true, false, false);
             break;
         case Background::Image:
             ui->radioBgImg->setChecked(true);
-            ui->lbBgColorN->setEnabled(false);
-            ui->lbBgColor->setEnabled(false);
-            ui->btnBgColor->setEnabled(false);
+            setBackgroundControls(false, true, false);
+            break;
+        case Background::Transparent:
+            ui->radioBgTransparent->setChecked(true);
+            setBackgroundControls(false, false, true);
             break;
         default:
             break;
         }
-
-        #ifdef _WIN32
-        ui->chbAutoCheckUpdate->setChecked(win_sparkle_get_automatic_check_for_updates());
-        ui->spinUpdateInterval->setValue(win_sparkle_get_update_check_interval() / 60 / 60);
-        if (!ui->chbAutoCheckUpdate->isChecked())
-        {
-            ui->lbUpdateInterval->setEnabled(false);
-            ui->spinUpdateInterval->setEnabled(false);
-        }
-        connect(ui->spinUpdateInterval, SIGNAL(valueChanged(int)),
-                this, SLOT(onSpinUpdateValueChanged(int)));
-        #else
-        ui->groupBoxUpdate->hide();
-        #endif
 
         connect(ui->spinSearch, SIGNAL(valueChanged(int)), this, SLOT(onSpinSearchValueChanged(int)));
         connect(ui->spinPlaylist, SIGNAL(valueChanged(int)), this, SLOT(onSpinPlaylistValueChanged(int)));
 
         connect(ui->radioBgColor, SIGNAL(toggled(bool)), this, SLOT(onRadioBgColorToggled(bool)));
         connect(ui->radioBgImg, SIGNAL(toggled(bool)), this, SLOT(onRadioBgImgToggled(bool)));
+        connect(ui->radioBgTransparent, SIGNAL(toggled(bool)), this, SLOT(onRadioBgTransparentToggled(bool)));
+        connect(ui->sliderBgTransparency, SIGNAL(valueChanged(int)), this, SLOT(onSliderBgTransparencyValueChanged(int)));
 
 
         // playlist
@@ -161,18 +200,40 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
     // Database
     ui->leNCNPath->setText(db->ncnPath());
     ui->leHNKPath->setText(db->hnkPath());
+    ui->leEMKPath->setText(db->emkPath());
+    ui->leSMDPath->setText(db->smdPath());
+    ui->leMKKPath->setText(db->mkkPath());
     ui->leKARPath->setText(db->karPath());
-    ui->lbCountSongsValue->setText(QString::number(db->count()) + " เพลง");
+    ui->lbCountSongsValue->setText(tr("%1 เพลง").arg(db->count()));
 
     if (db->isRunning())
     {
         ui->barUpdateSongs->setMaximum(db->updateCount());
         ui->btnUpdateSongs->setEnabled(false);
+        ui->btnUpdateNCN->setEnabled(false);
+        ui->btnUpdateHNK->setEnabled(false);
+        ui->btnUpdateEMK->setEnabled(false);
+        ui->btnUpdateSMD->setEnabled(false);
+        ui->btnUpdateMKK->setEnabled(false);
+        ui->btnUpdateKAR->setEnabled(false);
         ui->btnNCNPath->setEnabled(false);
         ui->btnHNKPath->setEnabled(false);
+        ui->btnEMKPath->setEnabled(false);
+        ui->btnSMDPath->setEnabled(false);
+        ui->btnMKKPath->setEnabled(false);
         ui->btnKARPath->setEnabled(false);
         ui->lbCountSongsText->setEnabled(false);
         ui->lbCountSongsValue->setEnabled(false);
+        ui->btnClearSongList->setEnabled(false);
+
+        // เปิดไดอะล็อกซ้ำระหว่างกำลังอัปเดตอยู่: แสดงสถานะในปุ่มอัปเดตให้ตรงกัน
+        ui->btnUpdateSongs->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateNCN->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateHNK->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateEMK->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateSMD->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateMKK->setText(tr("กำลังปรับปรุง"));
+        ui->btnUpdateKAR->setText(tr("กำลังปรับปรุง"));
     }
     else
     {
@@ -222,10 +283,14 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
                 this, SLOT(onChbSfLoadAllToggled(bool)));
     }
 
+    // คืนขนาด/ตำแหน่งหน้าต่างจากที่บันทึกไว้ใน LyricBox.conf (ถ้ามี)
+    restoreGeometry(settings->value("SettingsDialogGeometry").toByteArray());
 }
 
 SettingsDialog::~SettingsDialog()
 {
+    settings->setValue("SettingsDialogGeometry", saveGeometry());
+
     MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
 
     // setting soundfont volume
@@ -291,6 +356,10 @@ void SettingsDialog::initDeviceTab()
 
 
     // Audio devices
+    // Block signals while populating: the auto-connected currentIndexChanged
+    // slot would otherwise fire on the first addItem (index 0) and overwrite the
+    // real saved/selected device with the first entry.
+    ui->cbAudioOut->blockSignals(true);
     QStringList dvnames = MidiSynthesizer::audioDevices();
     int aSelected = 0;
     for (int i=1; i<dvnames.count(); i++)
@@ -300,6 +369,7 @@ void SettingsDialog::initDeviceTab()
             aSelected = i-1;
     }
     ui->cbAudioOut->setCurrentIndex(aSelected);
+    ui->cbAudioOut->blockSignals(false);
 
 
     { // lock drum, snare, bass
@@ -338,7 +408,13 @@ void SettingsDialog::initDeviceTab()
     MidiSynthesizer *synth = player->midiSynthesizer();
     ui->chbSynthFloat->setChecked(synth->isUseFloattingPoint());
     ui->chbSynthFx->setChecked(synth->isUseFXRC());
-    ui->sliderBuffer->setValue(BASS_GetConfig(BASS_CONFIG_BUFFER));
+
+    // ค่า buffer ที่บันทึกไว้: แสดงทั้ง slider และ spin ให้ตรงกันก่อนต่อสัญญาณ
+    {
+        const int buf = settings->value("SynthBuffer", 100).toInt();
+        ui->sliderBuffer->setValue(buf);
+        ui->spinBuffer->setValue(buf);
+    }
 
     connect(ui->chbLockDrum, SIGNAL(toggled(bool)), this, SLOT(onChbLockDrumToggled(bool)));
     connect(ui->chbLockSnare, SIGNAL(toggled(bool)), this, SLOT(onChbLockSnareToggled(bool)));
@@ -347,6 +423,7 @@ void SettingsDialog::initDeviceTab()
     connect(ui->chbSynthFloat, SIGNAL(toggled(bool)), this, SLOT(onChbFloatPointToggled(bool)));
     connect(ui->chbSynthFx, SIGNAL(toggled(bool)), this, SLOT(onChbUseFXToggled(bool)));
     connect(ui->sliderBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSliderBufferValueChanged(int)));
+    connect(ui->spinBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSpinBufferValueChanged(int)));
 }
 
 void SettingsDialog::on_chbRemoveFromList_toggled(bool checked)
@@ -373,16 +450,29 @@ void SettingsDialog::onSpinPlaylistValueChanged(int i)
     mainWin->setPlaylistTimeout(i);
 }
 
+void SettingsDialog::on_cbTheme_currentIndexChanged(int index)
+{
+    const QString theme = (index == 1) ? "Light" : (index == 2) ? "Dark" : "System";
+
+    // บันทึกใน LyricBox.conf (ไฟล์เดียวกับค่าตั้งค่าอื่น ๆ) ไม่ใช่ Style.ini แยกต่างหาก
+    settings->setValue("Theme", theme);
+
+    // การบังคับพาเลตต์ Light/Dark ต้องใช้สไตล์ Fusion: เปิดใช้ทันทีเมื่อผู้ใช้เลือกชัด ๆ
+    if ((theme == "Light" || theme == "Dark")) {
+        settings->setValue("Fusion", true);
+        if (qApp->style()->objectName() != "fusion")
+            qApp->setStyle(QStyleFactory::create("Fusion"));
+    }
+    settings->sync();
+
+    // Apply immediately so the change is visible without restarting.
+    Utils::applyTheme(theme);
+}
+
 void SettingsDialog::onRadioBgColorToggled(bool checked)
 {
     if (checked) {
-        ui->lbBgColorN->setEnabled(true);
-        ui->lbBgColor->setEnabled(true);
-        ui->btnBgColor->setEnabled(true);
-
-        ui->lbBgImgN->setEnabled(false);
-        ui->btnBgImg->setEnabled(false);
-        ui->leBgImgPath->setEnabled(false);
+        setBackgroundControls(true, false, false);
 
         settings->setValue("BackgroundType", Background::Color);
         mainWin->backgroundWidget()->setBackgroundType(Background::Color);
@@ -394,19 +484,49 @@ void SettingsDialog::onRadioBgColorToggled(bool checked)
 void SettingsDialog::onRadioBgImgToggled(bool checked)
 {
     if (checked) {
-        ui->lbBgImgN->setEnabled(true);
-        ui->btnBgImg->setEnabled(true);
-        ui->leBgImgPath->setEnabled(true);
-
-        ui->lbBgColorN->setEnabled(false);
-        ui->lbBgColor->setEnabled(false);
-        ui->btnBgColor->setEnabled(false);
+        setBackgroundControls(false, true, false);
 
         settings->setValue("BackgroundType", Background::Image);
         mainWin->backgroundWidget()->setBackgroundType(Background::Image);
         if (mainWin->secondMonitorDlg() != nullptr)
             mainWin->secondMonitorDlg()->backgroundWidget()->setBackgroundType(Background::Image);
     }
+}
+
+void SettingsDialog::onRadioBgTransparentToggled(bool checked)
+{
+    if (checked) {
+        setBackgroundControls(false, false, true);
+
+        settings->setValue("BackgroundType", Background::Transparent);
+        mainWin->backgroundWidget()->setBackgroundType(Background::Transparent);
+        if (mainWin->secondMonitorDlg() != nullptr)
+            mainWin->secondMonitorDlg()->backgroundWidget()->setBackgroundType(Background::Transparent);
+    }
+}
+
+void SettingsDialog::onSliderBgTransparencyValueChanged(int value)
+{
+    ui->lbBgTransparencyValue->setText(QString::number(value) + "%");
+    settings->setValue("BackgroundTransparency", value);
+    mainWin->backgroundWidget()->setBackgroundTransparency(value);
+    if (mainWin->secondMonitorDlg() != nullptr)
+        mainWin->secondMonitorDlg()->backgroundWidget()->setBackgroundTransparency(value);
+}
+
+void SettingsDialog::setBackgroundControls(bool colorEnabled, bool imageEnabled, bool transparencyEnabled)
+{
+    ui->lbBgColorN->setEnabled(colorEnabled);
+    ui->lbBgColor->setEnabled(colorEnabled);
+    ui->btnBgColor->setEnabled(colorEnabled);
+
+    ui->lbBgImgN->setEnabled(imageEnabled);
+    ui->btnBgImg->setEnabled(imageEnabled);
+    ui->leBgImgPath->setEnabled(imageEnabled);
+
+    ui->lbBgTransparencyN->setEnabled(transparencyEnabled);
+    ui->sliderBgTransparency->setEnabled(transparencyEnabled);
+    ui->lbBgTransparencyValue->setEnabled(transparencyEnabled);
 }
 
 void SettingsDialog::on_btnBgColor_clicked()
@@ -439,23 +559,6 @@ void SettingsDialog::on_btnBgImg_clicked()
 
         Utils::LAST_OPEN_DIR = QFileInfo(f).dir().absolutePath();//QDir().absoluteFilePath(f);
     }
-}
-
-void SettingsDialog::on_chbAutoCheckUpdate_toggled(bool checked)
-{
-    #ifdef _WIN32
-    win_sparkle_set_automatic_check_for_updates(checked);
-    #endif
-
-    ui->lbUpdateInterval->setEnabled(checked);
-    ui->spinUpdateInterval->setEnabled(checked);
-}
-
-void SettingsDialog::onSpinUpdateValueChanged(int value)
-{
-    #ifdef _WIN32
-    win_sparkle_set_update_check_interval(value * 60 * 60);
-    #endif
 }
 
 void SettingsDialog::on_btnNCNPath_clicked()
@@ -496,6 +599,54 @@ void SettingsDialog::on_btnHNKPath_clicked()
     settings->setValue("HNKPath", path);
 }
 
+void SettingsDialog::on_btnEMKPath_clicked()
+{
+    QString path = QFileDialog::getExistingDirectory(
+                this, tr("เลือกที่เก็บไฟล์เพลง EMK"), Utils::LAST_OPEN_DIR,
+                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+
+    if (path == "")
+        return;
+
+    Utils::LAST_OPEN_DIR = path;
+
+    ui->leEMKPath->setText(path);
+    db->setEMKPath(path);
+    settings->setValue("EMKPath", path);
+}
+
+void SettingsDialog::on_btnSMDPath_clicked()
+{
+    QString path = QFileDialog::getExistingDirectory(
+                this, tr("เลือกที่เก็บไฟล์เพลง SMD"), Utils::LAST_OPEN_DIR,
+                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+
+    if (path == "")
+        return;
+
+    Utils::LAST_OPEN_DIR = path;
+
+    ui->leSMDPath->setText(path);
+    db->setSMDPath(path);
+    settings->setValue("SMDPath", path);
+}
+
+void SettingsDialog::on_btnMKKPath_clicked()
+{
+    QString path = QFileDialog::getExistingDirectory(
+                this, tr("เลือกที่เก็บไฟล์เพลง MKK"), Utils::LAST_OPEN_DIR,
+                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+
+    if (path == "")
+        return;
+
+    Utils::LAST_OPEN_DIR = path;
+
+    ui->leMKKPath->setText(path);
+    db->setMKKPath(path);
+    settings->setValue("MKKPath", path);
+}
+
 void SettingsDialog::on_btnKARPath_clicked()
 {
     QString path = QFileDialog::getExistingDirectory(
@@ -512,43 +663,153 @@ void SettingsDialog::on_btnKARPath_clicked()
     settings->setValue("KARPath", path);
 }
 
-void SettingsDialog::on_btnUpdateSongs_clicked()
+void SettingsDialog::startSongUpdate(const QString &onlyType)
 {
-    if (!db->isNCNPath(ui->leNCNPath->text())) {
+    if (db->isRunning())
+        return;
+
+    const bool hasNCN = db->isNCNPath(ui->leNCNPath->text());
+    const bool hasKAR = !ui->leKARPath->text().isEmpty() && QDir(ui->leKARPath->text()).exists();
+    bool hasArchives = false;
+#if have_hnk || have_emk || have_smd || have_mkk
+    hasArchives = (!ui->leHNKPath->text().isEmpty() && QDir(ui->leHNKPath->text()).exists())
+               || (!ui->leEMKPath->text().isEmpty() && QDir(ui->leEMKPath->text()).exists())
+               || (!ui->leSMDPath->text().isEmpty() && QDir(ui->leSMDPath->text()).exists())
+               || (!ui->leMKKPath->text().isEmpty() && QDir(ui->leMKKPath->text()).exists());
+#endif
+
+    // ตรวจว่าโฟลเดอร์ของชนิดที่จะอัปเดตใช้งานได้ (onlyType ว่าง = อัปเดตทุกชนิด)
+    bool usable = false;
+    if (onlyType.isEmpty())
+        usable = hasNCN || hasArchives || hasKAR;
+    else if (onlyType == "NCN")
+        usable = hasNCN;
+    else if (onlyType == "KAR")
+        usable = hasKAR;
+    else {
+        const QString &p = (onlyType == "EMK") ? ui->leEMKPath->text()
+                         : (onlyType == "SMD") ? ui->leSMDPath->text()
+                         : (onlyType == "MKK") ? ui->leMKKPath->text()
+                                               : ui->leHNKPath->text();
+        usable = !p.isEmpty() && QDir(p).exists();
+    }
+
+    if (!usable) {
         QString title = tr("ไม่สามารถปรับปรุงฐานข้อมูลได้");
-        QString msg = tr("ไม่มีโฟลเดอร์ Cursor, Lyrics, หรือ Song อยู่ในที่เก็บเพลง NCN"
-                         "\nโปรดเลือกตำแหน่งที่เก็บเพลงให้ถูกต้อง");
+        QString msg = tr("ไม่พบโฟลเดอร์เพลงที่ใช้งานได้"
+                         "\nโปรดเลือกโฟลเดอร์ NCN, HNK, EMK, SMD, MKK หรือ KAR ให้ถูกต้อง");
         QMessageBox::information(this, title, msg, QMessageBox::Ok);
         return;
     }
 
     settings->setValue("NCNPath", ui->leNCNPath->text());
     settings->setValue("HNKPath", ui->leHNKPath->text());
+    settings->setValue("EMKPath", ui->leEMKPath->text());
+    settings->setValue("SMDPath", ui->leSMDPath->text());
+    settings->setValue("MKKPath", ui->leMKKPath->text());
+    settings->setValue("KARPath", ui->leKARPath->text());
+
+    db->setNcnPath(ui->leNCNPath->text());
+    db->setHNKPath(ui->leHNKPath->text());
+    db->setEMKPath(ui->leEMKPath->text());
+    db->setSMDPath(ui->leSMDPath->text());
+    db->setMKKPath(ui->leMKKPath->text());
+    db->setKarPath(ui->leKARPath->text());
 
     ui->lbUpdateText->show();
     ui->lbUpdateValue->show();
 
+    // ปุ่มที่กดเปลี่ยนข้อความแสดงสถานะระหว่างทำงาน จนกว่าจะอัปเดตเสร็จ (คืนข้อความใน on_upDbUpdateFinished)
+    if (auto *btn = qobject_cast<QPushButton *>(sender())) {
+        mUpdatingBtn = btn;
+        btn->setText(tr("กำลังปรับปรุง"));
+    }
+
     ui->btnUpdateSongs->setEnabled(false);
+    ui->btnUpdateNCN->setEnabled(false);
+    ui->btnUpdateHNK->setEnabled(false);
+    ui->btnUpdateEMK->setEnabled(false);
+    ui->btnUpdateSMD->setEnabled(false);
+    ui->btnUpdateMKK->setEnabled(false);
+    ui->btnUpdateKAR->setEnabled(false);
+    ui->btnClearSongList->setEnabled(false);
     ui->btnNCNPath->setEnabled(false);
     ui->btnHNKPath->setEnabled(false);
+    ui->btnEMKPath->setEnabled(false);
+    ui->btnSMDPath->setEnabled(false);
+    ui->btnMKKPath->setEnabled(false);
+    ui->btnKARPath->setEnabled(false);
     ui->lbCountSongsText->setEnabled(false);
     ui->lbCountSongsValue->setEnabled(false);
 
     db->setUpdateType(UpdateType::UpdateAll);
+    db->setUpdateOnlyType(onlyType);
+    mUpdateRan = true;
     db->start();
 }
 
+void SettingsDialog::on_btnUpdateSongs_clicked() { startSongUpdate(QString()); }
+void SettingsDialog::on_btnUpdateNCN_clicked()  { startSongUpdate("NCN"); }
+void SettingsDialog::on_btnUpdateHNK_clicked()  { startSongUpdate("HNK"); }
+void SettingsDialog::on_btnUpdateEMK_clicked()  { startSongUpdate("EMK"); }
+void SettingsDialog::on_btnUpdateSMD_clicked()  { startSongUpdate("SMD"); }
+void SettingsDialog::on_btnUpdateMKK_clicked()  { startSongUpdate("MKK"); }
+void SettingsDialog::on_btnUpdateKAR_clicked()  { startSongUpdate("KAR"); }
+
+void SettingsDialog::on_btnClearSongList_clicked()
+{
+    QString title = tr("คำเตือน");
+    QString msg = tr("ต้องการจะล้างรายการเพลงทั้งหมด ?");
+    int ret = QMessageBox::warning(this, title, msg,
+                               QMessageBox::Ok | QMessageBox::Cancel,
+                               QMessageBox::Ok); 
+    if(ret == QMessageBox::Ok) {
+	db->clearSong();
+        QString titleOK = tr("เสร็จสิ้น");
+	QString msgOK = tr("ล้างรายการเพลงทั้งหมดเสร็จสิ้น");
+        QMessageBox::information(this,titleOK,msgOK);
+	ui->lbCountSongsValue->setText(tr("%1 เพลง").arg(db->count()));
+    }
+}
+
 void SettingsDialog::on_upDbUpdateFinished()
-{ 
+{
+    // คืนข้อความปุ่มอัปเดตกลับเป็นคำสั่งเดิม (ตอนทำงานปุ่มที่กดจะแสดง "กำลังปรับปรุง")
+    ui->btnUpdateSongs->setText(tr("ปรับปรุง"));
+    ui->btnUpdateNCN->setText(tr("ปรับปรุง"));
+    ui->btnUpdateHNK->setText(tr("ปรับปรุง"));
+    ui->btnUpdateEMK->setText(tr("ปรับปรุง"));
+    ui->btnUpdateSMD->setText(tr("ปรับปรุง"));
+    ui->btnUpdateMKK->setText(tr("ปรับปรุง"));
+    ui->btnUpdateKAR->setText(tr("ปรับปรุง"));
+    mUpdatingBtn = nullptr;
+
     ui->btnHNKPath->setEnabled(true);
+    ui->btnEMKPath->setEnabled(true);
+    ui->btnSMDPath->setEnabled(true);
+    ui->btnMKKPath->setEnabled(true);
     ui->btnNCNPath->setEnabled(true);
     ui->btnKARPath->setEnabled(true);
+    ui->btnUpdateNCN->setEnabled(true);
+    ui->btnUpdateHNK->setEnabled(true);
+    ui->btnUpdateEMK->setEnabled(true);
+    ui->btnUpdateSMD->setEnabled(true);
+    ui->btnUpdateMKK->setEnabled(true);
+    ui->btnUpdateKAR->setEnabled(true);
     ui->lbCountSongsText->setEnabled(true);
     ui->lbCountSongsValue->setEnabled(true);
     ui->lbUpdateText->hide();
     ui->lbUpdateValue->hide();
     ui->btnUpdateSongs->setEnabled(true);
-    ui->lbCountSongsValue->setText(QString::number(db->count()) + " เพลง");
+
+    // แจ้งเมื่อบันทึกเสร็จ (เฉพาะรอบที่เริ่มจากไดอะล็อกนี้)
+    if (mUpdateRan) {
+        mUpdateRan = false;
+        QMessageBox::information(this, tr("ปรับปรุงเสร็จสิ้น"),
+                                 tr("บันทึกข้อมูลเพลงลงฐานข้อมูลเสร็จสิ้น"));
+    }
+    ui->btnClearSongList->setEnabled(true);
+    ui->lbCountSongsValue->setText(tr("%1 เพลง").arg(db->count()));
 }
 
 void SettingsDialog::on_btnMapChannel_clicked()
@@ -693,6 +954,11 @@ void SettingsDialog::onChbUseFXToggled(bool checked)
 
 void SettingsDialog::onSliderBufferValueChanged(int value)
 {
+    // ให้ spin แสดงค่าตรงกับ slider เสมอ (บล็อกสัญญาณกันวนกลับเข้า handler นี้ซ้ำ)
+    ui->spinBuffer->blockSignals(true);
+    ui->spinBuffer->setValue(value);
+    ui->spinBuffer->blockSignals(false);
+
     MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
 
     if (!mainWin->midiPlayer()->isPlayerStopped())
@@ -700,13 +966,22 @@ void SettingsDialog::onSliderBufferValueChanged(int value)
 
     if (synth->isOpened()) {
         synth->close();
-        BASS_SetConfig(BASS_CONFIG_BUFFER, value);
         synth->open();
     } else {
-        BASS_SetConfig(BASS_CONFIG_BUFFER, value);
     }
 
     settings->setValue("SynthBuffer", value);
+}
+
+void SettingsDialog::onSpinBufferValueChanged(int value)
+{
+    // spin ค่า buffer: ปรับค่าผ่านเส้นทางบันทึก/ใช้งานเดียวกันกับ slider
+    // (เดิม spin ไม่มี handler เลย ปรับแล้วไม่บันทึกและไม่มีผลใด ๆ)
+    ui->sliderBuffer->blockSignals(true);
+    ui->sliderBuffer->setValue(value);
+    ui->sliderBuffer->blockSignals(false);
+
+    onSliderBufferValueChanged(value);
 }
 
 void SettingsDialog::on_btnFont_clicked()
@@ -727,6 +1002,7 @@ void SettingsDialog::on_btnFont_clicked()
         mainWin->lyricsWidget()->setTextFont(f);
         if (mainWin->secondLyrics() != nullptr)
             mainWin->secondLyrics()->setTextFont(f);
+        mainWin->setSongDetailFont(f);
     }
 }
 
@@ -1044,6 +1320,15 @@ void SettingsDialog::onSliderSfValueChanged(int value)
     MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
     synth->setSoundfontVolume(i, value / 100.0f);
     ui->lbSfVolume->setText(QString::number(value));
+
+    // บันทึกทันทีที่เลื่อน (เดิมบันทึกเฉพาะตอนปิดไดอะล็อก และค่าที่อ่านกลับเพี้ยนเป็น -100 จาก getter เดิม)
+    settings->beginWriteArray("SynthSoundfontsVolume");
+    for (int row = 0; row < ui->listsfFiles->count(); row++) {
+        settings->setArrayIndex(row);
+        settings->setValue("SoundfontVolume", (int)(synth->soundfontVolume(row) * 100));
+    }
+    settings->endArray();
+    settings->sync();
 }
 
 void SettingsDialog::onListSfCurrentRowChanged(int currentRow)

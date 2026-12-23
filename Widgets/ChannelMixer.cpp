@@ -13,7 +13,7 @@
 #include "Config.h"
 
 
-void BackgroundChMx::paintEvent(QPaintEvent *event)
+void BackgroundChMx::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setBrush(palette().color(QPalette::Text));
@@ -29,7 +29,8 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
 
     player = nullptr;
 
-    setAutoFillBackground(true);
+    // ไม่มีพื้นหลังของตัวเอง: ให้พื้นหลังหลักของหน้าต่างทะลุผ่านหลังช่องทั้ง 16 ช่อง (ช่องชิดกัน ไม่มีแผงรอง)
+    setAutoFillBackground(false);
 
     chs.append(ui->ch1);
     chs.append(ui->ch2);
@@ -49,7 +50,7 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
     chs.append(ui->ch16);
 
     // vu color ==================
-    QSettings st(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
     LEDVu *vu = ui->ch1->vuBar();
 
     QString vBg     = st.value("ChMixVuBgColor", vu->backgroundColor().name()).toString();
@@ -100,12 +101,43 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
     connect(ui->dialChorus, SIGNAL(valueChanged(int)), this, SLOT(onDialChorusValueChanged(int)));
 
     connect(ui->btnSettingVu, SIGNAL(clicked()), this, SLOT(onBtnSettingVuClicked()));
+
+    // แถวล่าง: เอาเส้นกรอบของแต่ละ control ออก ให้ control ลอยบนพื้นของแถบข้อมูล
+    // (stylesheet จากเฟรมแม่ไม่ทะลุถึง control ลูกในสไตล์ Fusion จึงต้องใส่ตรงตัว control เอง)
+    // ตัวอักษรเป็นสีขาวสว่างเสมอเพื่อให้เห็นชัดบนพื้นแถบข้อมูลทุกธีม
+    const auto comboSheet = "border: none; background: transparent; color: rgb(240, 240, 240);"
+                            " QComboBox QAbstractItemView { background-color: rgb(45, 45, 45);"
+                            " color: rgb(240, 240, 240);"
+                            " selection-background-color: rgb(70, 130, 180); selection-color: rgb(255, 255, 255); }";
+    ui->cbCh->setStyleSheet(comboSheet);
+    ui->cbInts->setStyleSheet(comboSheet);
+    // indicator ของ checkbox: กล่องพื้นสว่างเต็มใบขนาด 16px ให้เห็นชัดบนพื้นแถบข้อมูล
+    // (กรอบเส้นอย่างเดียวบนพื้นเทาเข้มยังกลืนไปกับพื้น โดยเฉพาะสไตล์ที่ไม่ใช่ Fusion)
+    // ห้ามใส่ background/border ที่ตัว QCheckBox เอง: ในสไตล์ Fusion จะทำให้ indicator หายทั้งก้อน
+    // (ทดสอบแยกแล้ว: ใส่เฉพาะ color + กฎ ::indicator เท่านั้นกล่องติ๊กจึงแสดงปกติ)
+    // stylesheet ของ checkbox ต้องมีเฉพาะกฎ ::indicator เท่านั้น: การใส่ color/background ที่ตัว widget
+    // ทำให้พื้นของกล่องติ๊กโปร่งใสจนแทบมองไม่เห็น (พิสูจน์แยกต่างหากแล้ว) สีตัวอักษรใช้พาเลตต์ด้านล่างแทน
+    const auto checkSheet = "QCheckBox::indicator { width: 16px; height: 16px;"
+                            " border: 1px solid rgb(235, 235, 235); background: rgb(205, 205, 205); }"
+                            " QCheckBox::indicator:checked { background: rgb(80, 160, 255); }"
+                            " QCheckBox::indicator:hover { border: 1px solid rgb(255, 255, 255); }";
+    ui->chbMuteVoice->setStyleSheet(checkSheet);
+    ui->chbLock->setStyleSheet(checkSheet);
+    // กำกับพาเลตต์ตัวอักษรเป็นสีสว่างด้วย เผื่อบางสไตล์ไม่ใช้สีตัวอักษรจาก stylesheet
+    for (QCheckBox *cb : { ui->chbMuteVoice, ui->chbLock }) {
+        QPalette pal = cb->palette();
+        pal.setColor(QPalette::Text, QColor(240, 240, 240));
+        pal.setColor(QPalette::WindowText, QColor(240, 240, 240));
+        pal.setColor(QPalette::ButtonText, QColor(240, 240, 240));
+        cb->setPalette(pal);
+    }
+    ui->btnSettingVu->setStyleSheet("border: none; background: transparent;");
 }
 
 ChannelMixer::~ChannelMixer()
 {
     { // setting vu
-        QSettings st(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+        QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
         LEDVu *vu = ui->ch1->vuBar();
 
         st.setValue("ChMixVuBgColor", vu->backgroundColor().name());
@@ -139,15 +171,15 @@ void ChannelMixer::setPlayer(MidiPlayer *p)
 {
     if (player != nullptr) {
         disconnect(player, SIGNAL(loaded()), this, SLOT(onPlayerLoaded()));
-        disconnect(player, SIGNAL(sendedEvent(MidiEvent)),
-                   this, SLOT(onPlayerPlayingEvent(MidiEvent)));
+        disconnect(player, SIGNAL(sendedEvent(MidiEvent*)),
+                   this, SLOT(onPlayerPlayingEvent(MidiEvent*)));
     }
 
     player = p;
 
     connect(player, SIGNAL(loaded()), this, SLOT(onPlayerLoaded()));
-    connect(player, SIGNAL(sendedEvent(MidiEvent)),
-            this, SLOT(onPlayerPlayingEvent(MidiEvent)));
+    connect(player, SIGNAL(sendedEvent(MidiEvent*)),
+            this, SLOT(onPlayerPlayingEvent(MidiEvent*)));
 }
 
 void ChannelMixer::peak(int ch, int value)
@@ -197,8 +229,8 @@ void ChannelMixer::showDeTail(int ch)
     ui->dialChorus->setValue(c);
 
     setPanToolTip(p);
-    ui->dialReverb->setToolTip("เสียงก้อง  " + QString::number(r));
-    ui->dialChorus->setToolTip("เสียงประสาน  " + QString::number(c));
+    ui->dialReverb->setToolTip(tr("เสียงก้อง  %1").arg(r));
+    ui->dialChorus->setToolTip(tr("เสียงประสาน  %1").arg(c));
 
     connect(ui->cbInts, SIGNAL(activated(int)), this, SLOT(onCbIntsActivated(int)));
     connect(ui->dialPan, SIGNAL(valueChanged(int)), this, SLOT(onDialPanValueChanged(int)));
@@ -214,18 +246,18 @@ void ChannelMixer::onPlayerLoaded()
     showDeTail(ui->cbCh->currentIndex());
 }
 
-void ChannelMixer::onPlayerPlayingEvent(MidiEvent e)
+void ChannelMixer::onPlayerPlayingEvent(MidiEvent *e)
 {
-    switch (e.eventType()) {
+    switch (e->eventType()) {
     case MidiEventType::NoteOn:
-        chs[e.channel()]->peak(e.data2());
+        chs[e->channel()]->peak(e->data2());
         break;
     case MidiEventType::Controller:
-        if (e.data1() == 7) {
-            chs[e.channel()]->setSliderValue(e.data2());
+        if (e->data1() == 7) {
+            chs[e->channel()]->setSliderValue(e->data2());
         }
-        if (e.channel() == ui->cbCh->currentIndex()) {
-            switch (e.data1()) {
+        if (e->channel() == ui->cbCh->currentIndex()) {
+            switch (e->data1()) {
             case 10:
             case 91:
             case 93:
@@ -237,7 +269,7 @@ void ChannelMixer::onPlayerPlayingEvent(MidiEvent e)
         }
         break;
     case MidiEventType::ProgramChange:
-        if (e.channel() == ui->cbCh->currentIndex())
+        if (e->channel() == ui->cbCh->currentIndex())
             showDeTail(ui->cbCh->currentIndex());
         break;
     default:
@@ -245,7 +277,7 @@ void ChannelMixer::onPlayerPlayingEvent(MidiEvent e)
     }
 }
 
-void ChannelMixer::leaveEvent(QEvent *event)
+void ChannelMixer::leaveEvent(QEvent *)
 {
     if (ui->cbCh->isPopupVisible() || ui->cbInts->isPopupVisible())
         return;
@@ -283,7 +315,7 @@ void ChannelMixer::onChSoloChanged(int ch, bool s)
     player->setSolo(ch, s);
 }
 
-void ChannelMixer::onChMouseRightClicked(int ch, const QPoint &p)
+void ChannelMixer::onChMouseRightClicked(int ch, const QPoint &)
 {
     bool tempLock = lock;
     lock = true;
@@ -345,14 +377,14 @@ void ChannelMixer::setPanToolTip(int value)
 {
     if (value > 64) { // left
         int v = value - 64;
-        ui->dialPan->setToolTip("ซ้าย  " + QString::number(100 * v / 63) + "%");
+        ui->dialPan->setToolTip(tr("ซ้าย  %1%").arg(100 * v / 63));
     }
     else if (value < 64) {
         int v = 63 - value;
-        ui->dialPan->setToolTip("ขวา  " + QString::number(100 * v / 63) + "%");
+        ui->dialPan->setToolTip(tr("ขวา  %1%").arg(100 * v / 63));
     }
     else {
-        ui->dialPan->setToolTip("กึ่งกลาง");
+        ui->dialPan->setToolTip(tr("กึ่งกลาง"));
     }
 }
 

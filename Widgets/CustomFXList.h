@@ -2,6 +2,7 @@
 #define CUSTOMFXLIST_H
 
 #include <QListWidget>
+#include <QEnterEvent>
 
 class CustomFXList : public QListWidget
 {
@@ -14,7 +15,7 @@ signals:
 public slots:
 
 protected:
-    void enterEvent(QEvent *event);
+    void enterEvent(QEnterEvent *event);
     void leaveEvent(QEvent *event);
 };
 

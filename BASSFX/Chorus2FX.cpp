@@ -22,21 +22,6 @@ void Chorus2FX::on()
 
     if (stream == 0)
         return;
-
-    // --------------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_CHORUS, priority);
-
-    BASS_BFX_CHORUS cr;
-    cr.fDryMix = fDryMix;
-    cr.fWetMix = fWetMix;
-    cr.fFeedback = fFeedback;
-    cr.fMinSweep = fMinSweep;
-    cr.fMaxSweep = fMaxSweep;
-    cr.fRate = fRate;
-    cr.lChannel = BASS_BFX_CHANALL;
-
-    BASS_FXSetParameters(fx, &cr);
 }
 
 void Chorus2FX::off()
@@ -48,10 +33,6 @@ void Chorus2FX::off()
 
     if (stream == 0)
         return;
-
-    // ------------------------------------
-
-    BASS_ChannelRemoveFX(stream, fx);
 }
 
 void Chorus2FX::setDryMix(float dm)
@@ -65,13 +46,6 @@ void Chorus2FX::setDryMix(float dm)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fDryMix = fDryMix;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 void Chorus2FX::setWetMix(float wm)
@@ -85,13 +59,6 @@ void Chorus2FX::setWetMix(float wm)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fWetMix = fWetMix;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 void Chorus2FX::setFeedback(float fb)
@@ -105,13 +72,6 @@ void Chorus2FX::setFeedback(float fb)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fFeedback = fFeedback;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 void Chorus2FX::setMinSweep(float minSw)
@@ -125,13 +85,6 @@ void Chorus2FX::setMinSweep(float minSw)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fMinSweep = fMinSweep;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 void Chorus2FX::setMaxSweep(float maxSw)
@@ -145,13 +98,6 @@ void Chorus2FX::setMaxSweep(float maxSw)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fMaxSweep = fMaxSweep;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 void Chorus2FX::setRate(float rt)
@@ -165,13 +111,6 @@ void Chorus2FX::setRate(float rt)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_CHORUS cr;
-    if (BASS_FXGetParameters(fx, &cr))
-    {
-        cr.fRate = fRate;
-        BASS_FXSetParameters(fx, &cr);
-    }
 }
 
 QList<float> Chorus2FX::params()
@@ -231,4 +170,39 @@ void Chorus2FX::reset()
     setMinSweep(1.0f);
     setMaxSweep(2.0f);
     setRate(10.0f);
+}
+
+#include <cmath>
+
+void Chorus2FX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    int maxD = (int)(0.05 * mSr);   // sweeps are a few ms; 50 ms headroom
+    mChL.setMaxDelay(maxD);
+    mChR.setMaxDelay(maxD);
+    mLfoPhase = 0.0;
+}
+
+void Chorus2FX::processBlock(float *left, float *right, int len)
+{
+    double minD = fMinSweep / 1000.0 * mSr;
+    double maxD = fMaxSweep / 1000.0 * mSr;
+    if (minD < 1) minD = 1;
+    if (maxD < minD) maxD = minD;
+    double baseD = (minD + maxD) * 0.5;
+    double depth = (maxD - minD) * 0.5;
+    double lfoInc = 2.0 * M_PI * fRate / mSr;
+
+    for (int i = 0; i < len; i++) {
+        double lfo = std::sin(mLfoPhase);
+        float inL = left[i], inR = right[i];
+        float wL = mChL.read((float)(baseD + depth * lfo));
+        float wR = mChR.read((float)(baseD - depth * lfo));   // opposite sweep = width
+        mChL.push(inL + fFeedback * wL);
+        mChR.push(inR + fFeedback * wR);
+        left[i]  = fDryMix * inL + fWetMix * wL;
+        right[i] = fDryMix * inR + fWetMix * wR;
+        mLfoPhase += lfoInc;
+        if (mLfoPhase > 2*M_PI) mLfoPhase -= 2*M_PI;
+    }
 }

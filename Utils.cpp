@@ -4,22 +4,132 @@
 
 #include <QDataStream>
 #include <QTextStream>
-#include <QProcess>
+#include <QStringConverter>
 #include <QDir>
+#include <QApplication>
+#include <QPalette>
+#include <QStyle>
+#include <QStyleHints>
 
 #include "Config.h"
 #include "Midi/MidiHelper.h"
+
+using Qt::endl;
 
 Utils::Utils()
 {
 
 }
 
+// A dark Fusion palette used when the system (or the user) asks for a dark theme.
+static QPalette hkDarkPalette()
+{
+    QPalette p;
+    const QColor window(53, 53, 53);
+    const QColor base(35, 35, 35);
+    const QColor alt(66, 66, 66);
+    const QColor text(220, 220, 220);
+    const QColor disabled(127, 127, 127);
+    const QColor highlight(42, 130, 218);
+
+    p.setColor(QPalette::Window, window);
+    p.setColor(QPalette::WindowText, text);
+    p.setColor(QPalette::Base, base);
+    p.setColor(QPalette::AlternateBase, alt);
+    p.setColor(QPalette::ToolTipBase, window);
+    p.setColor(QPalette::ToolTipText, text);
+    p.setColor(QPalette::Text, text);
+    p.setColor(QPalette::Button, window);
+    p.setColor(QPalette::ButtonText, text);
+    p.setColor(QPalette::BrightText, Qt::red);
+    p.setColor(QPalette::Link, highlight);
+    p.setColor(QPalette::Highlight, highlight);
+    p.setColor(QPalette::HighlightedText, Qt::black);
+    p.setColor(QPalette::PlaceholderText, disabled);
+
+    p.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
+    p.setColor(QPalette::Disabled, QPalette::Text, disabled);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, disabled);
+    p.setColor(QPalette::Disabled, QPalette::HighlightedText, disabled);
+
+    return p;
+}
+
+// พาเลตต์สว่างแบบกำหนดตายตัว: standardPalette() ของสไตล์จะคืนค่าตาม
+// color scheme ของระบบ (เครื่องที่ระบบเป็น Dark จะได้พาเลตต์มืดแม้เลือก Light)
+static QPalette hkLightPalette()
+{
+    QPalette p;
+    const QColor window(239, 239, 239);
+    const QColor base(255, 255, 255);
+    const QColor alt(245, 245, 245);
+    const QColor text(30, 30, 30);
+    const QColor disabled(128, 128, 128);
+    const QColor highlight(42, 130, 218);
+
+    p.setColor(QPalette::Window, window);
+    p.setColor(QPalette::WindowText, text);
+    p.setColor(QPalette::Base, base);
+    p.setColor(QPalette::AlternateBase, alt);
+    p.setColor(QPalette::ToolTipBase, window);
+    p.setColor(QPalette::ToolTipText, text);
+    p.setColor(QPalette::Text, text);
+    p.setColor(QPalette::Button, window);
+    p.setColor(QPalette::ButtonText, text);
+    p.setColor(QPalette::BrightText, Qt::red);
+    p.setColor(QPalette::Link, highlight);
+    p.setColor(QPalette::Highlight, highlight);
+    p.setColor(QPalette::HighlightedText, Qt::white);
+    p.setColor(QPalette::PlaceholderText, disabled);
+
+    p.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
+    p.setColor(QPalette::Disabled, QPalette::Text, disabled);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, disabled);
+    p.setColor(QPalette::Disabled, QPalette::HighlightedText, disabled);
+
+    return p;
+}
+
+void Utils::applyTheme(const QString &pref)
+{
+    if (!qApp)
+        return;
+
+    bool dark;
+    if (pref == "Dark")
+        dark = true;
+    else if (pref == "Light")
+        dark = false;
+    else // "System"
+        dark = (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+
+    if (dark)
+        qApp->setPalette(hkDarkPalette());
+    else
+        qApp->setPalette(hkLightPalette());
+}
+
+QString Utils::tis620ToUnicode(const QByteArray &data)
+{
+    QString result;
+    result.reserve(data.size());
+    for (unsigned char b : data) {
+        if (b < 0x80)                       // ASCII
+            result.append(QChar(b));
+        else if (b >= 0xA1 && b <= 0xFB)    // Thai block: TIS-620 0xA1..0xFB -> U+0E01..U+0E5B
+            result.append(QChar(0x0E00 + (b - 0xA0)));
+        else                                // undefined high bytes: pass through
+            result.append(QChar(b));
+    }
+    return result;
+}
+
 QVector<long> Utils::readCurFile(const QString &curFile, uint32_t resolution)
 {
     QVector<long> curs;
     QFile f(curFile);
-    f.open(QIODevice::ReadOnly);
+    if (!f.open(QIODevice::ReadOnly))
+        return curs;
 
     QDataStream in(&f);
     while (!in.atEnd()) {
@@ -37,12 +147,12 @@ QVector<long> Utils::readCurFile(const QString &curFile, uint32_t resolution)
 QVector<long> Utils::readCurFile(const QByteArray &data, uint32_t resolution)
 {
     QVector<long> curs;
-    QDataStream in(data);
-    while (!in.atEnd()) {
-        quint8 b1 = 0;
-        quint8 b2 = 0;
-        in >> b1;
-        in >> b2;
+    // อ่านเฉพาะคู่ไบต์ที่ครบเท่านั้น: ถ้าขนาดเป็นเลขคี่ ไบต์สุดท้ายที่เกินคู่จะถูกข้ามโดยไม่สร้างค่าเคอร์เซอร์ปลอม
+    const int pairs = data.size() / 2;
+    curs.reserve(pairs);
+    for (int i = 0; i < pairs; i++) {
+        const quint8 b1 = static_cast<quint8>(data.at(2 * i));
+        const quint8 b2 = static_cast<quint8>(data.at(2 * i + 1));
         long cs = (b1 + (b2 << 8)) * resolution / 24;
         curs.append(cs);
     }
@@ -52,10 +162,13 @@ QVector<long> Utils::readCurFile(const QByteArray &data, uint32_t resolution)
 QString Utils::readLyrics(const QString &lyrFile)
 {
     QFile f(lyrFile);
-    f.open(QIODevice::ReadOnly);
+    if (!f.open(QIODevice::ReadOnly))
+        return QString();
 
-    QTextStream textStream(&f);
-    textStream.setCodec("TIS-620");
+    QString decoded = tis620ToUnicode(f.readAll());
+    f.close();
+
+    QTextStream textStream(&decoded, QIODevice::ReadOnly);
 
     textStream.readLine();
     textStream.readLine();
@@ -64,15 +177,13 @@ QString Utils::readLyrics(const QString &lyrFile)
 
     QString lyr = textStream.readAll();
 
-    f.close();
-
     return lyr;
 }
 
 QString Utils::readLyrics(const QByteArray &data)
 {
-    QTextStream textStream(data);
-    textStream.setCodec("TIS-620");
+    QString decoded = tis620ToUnicode(data);
+    QTextStream textStream(&decoded, QIODevice::ReadOnly);
 
     textStream.readLine();
     textStream.readLine();
@@ -89,34 +200,6 @@ uint Utils::concurentThreadsSupported()
     return std::thread::hardware_concurrency();
 }
 
-bool Utils::vstInfo(const QString &vstPath, VSTNamePath *info)
-{
-    QStringList param;
-    param << vstPath;
-
-    QProcess process;
-    process.start(VST_CHECKER_NAME, param);
-    process.waitForFinished(-1);
-
-    if (process.exitCode() != 0)
-        return false;
-
-    QString strout = process.readAllStandardOutput();
-
-    #ifdef _WIN32
-    QStringList vstStrInfo = strout.split("\r\n");
-    #else
-    QStringList vstStrInfo = strout.split("\n");
-    #endif
-
-    info->uniqueID = vstStrInfo[0].toUInt();
-    info->vstName = vstStrInfo[1];
-    info->vstvendor = vstStrInfo[2];
-    info->vstPath = vstPath;
-
-    return true;
-}
-
 bool Utils::savePlaylist(const QString &filePath, const QList<Song *> &songs)
 {
     QFile file(filePath);
@@ -125,21 +208,21 @@ bool Utils::savePlaylist(const QString &filePath, const QList<Song *> &songs)
         return false;
 
     QTextStream out(&file);
-    out.setCodec("UTF-8");
+    out.setEncoding(QStringConverter::Utf8);
 
-    out << HANDY_PLAYLIST_HEADTEXT << endl;
-    out << HANDY_PLAYLIST_VERSION_2 << endl;
-    out << HANDY_PLAYLIST_NAME + QFileInfo(filePath).baseName() << endl;
-    out << HANDY_PLAYLIST_COUNT + QString::number(songs.count()) << endl;
+    out << LYRICBOX_PLAYLIST_HEADTEXT << endl;
+    out << LYRICBOX_PLAYLIST_VERSION_2 << endl;
+    out << LYRICBOX_PLAYLIST_NAME + QFileInfo(filePath).baseName() << endl;
+    out << LYRICBOX_PLAYLIST_COUNT + QString::number(songs.count()) << endl;
 
     out << endl;
 
-    out << HANDY_PLAYLIST_SONGLIST << endl;
+    out << LYRICBOX_PLAYLIST_SONGLIST << endl;
 
     for (int i=0; i<songs.count(); i++)
     {
         Song *s = songs[i];
-        out << HANDY_PLAYLIST_SONG + QString::number(i+1) << endl;
+        out << LYRICBOX_PLAYLIST_SONG + QString::number(i+1) << endl;
         out << s->id() << endl;
         out << s->name() << endl;
         out << s->artist() << endl;
@@ -155,7 +238,7 @@ bool Utils::savePlaylist(const QString &filePath, const QList<Song *> &songs)
         out << endl;
     }
 
-    out << HANDY_PLAYLIST_END_SONGLIST;
+    out << LYRICBOX_PLAYLIST_END_SONGLIST;
 
     file.close();
 
@@ -164,26 +247,28 @@ bool Utils::savePlaylist(const QString &filePath, const QList<Song *> &songs)
 
 bool Utils::loadPlaylist(const QString &filePath, QList<Song *> &songs)
 {
-    int version = 0;
-
     QFile file(filePath);
 
     if (!file.open(QIODevice::ReadOnly))
         return false;
 
     QTextStream in(&file);
-    in.setCodec("UTF-8");
+    in.setEncoding(QStringConverter::Utf8);
 
-    if (in.readLine() != HANDY_PLAYLIST_HEADTEXT)
+    QString headText = in.readLine();
+    // Accept the pre-rename header so old playlist files keep working.
+    if (headText != LYRICBOX_PLAYLIST_HEADTEXT && headText != LYRICBOX_PLAYLIST_LEGACY_HEADTEXT)
     {
         file.close();
         return false;
     }
 
+    int version = 0;
+
     QString versionString = in.readLine();
-    if (versionString == HANDY_PLAYLIST_VERSION_1)
+    if (versionString == LYRICBOX_PLAYLIST_VERSION_1)
         version = 1;
-    else if (versionString == HANDY_PLAYLIST_VERSION_2)
+    else if (versionString == LYRICBOX_PLAYLIST_VERSION_2)
         version = 2;
     else
     {
@@ -191,24 +276,24 @@ bool Utils::loadPlaylist(const QString &filePath, QList<Song *> &songs)
         return false;
     }
 
-    if (in.readLine().indexOf(HANDY_PLAYLIST_NAME) != 0)
+    if (in.readLine().indexOf(LYRICBOX_PLAYLIST_NAME) != 0)
     {
         file.close();
         return false;
     }
 
     QString countText = in.readLine();
-    if (countText.indexOf(HANDY_PLAYLIST_COUNT) != 0)
+    if (countText.indexOf(LYRICBOX_PLAYLIST_COUNT) != 0)
     {
         file.close();
         return false;
     }
 
-    int count = countText.replace(HANDY_PLAYLIST_COUNT, "").toInt();
+    int count = countText.replace(LYRICBOX_PLAYLIST_COUNT, "").toInt();
 
     in.readLine();
 
-    if (in.readLine() != HANDY_PLAYLIST_SONGLIST)
+    if (in.readLine() != LYRICBOX_PLAYLIST_SONGLIST)
     {
         file.close();
         return false;
@@ -220,12 +305,12 @@ bool Utils::loadPlaylist(const QString &filePath, QList<Song *> &songs)
     for (int i=0; i<count; i++)
     {
         QString songListText = in.readLine();
-        if (songListText.indexOf(HANDY_PLAYLIST_SONG) != 0)
+        if (songListText.indexOf(LYRICBOX_PLAYLIST_SONG) != 0)
         {
             valid = false;
             break;
         }
-        if (songListText.replace(HANDY_PLAYLIST_SONG, "").toInt() != (i+1))
+        if (songListText.replace(LYRICBOX_PLAYLIST_SONG, "").toInt() != (i+1))
         {
             valid = false;
             break;
@@ -254,7 +339,7 @@ bool Utils::loadPlaylist(const QString &filePath, QList<Song *> &songs)
         songList.append(s);
     }
 
-    if (valid && (in.readLine() != HANDY_PLAYLIST_END_SONGLIST))
+    if (valid && (in.readLine() != LYRICBOX_PLAYLIST_END_SONGLIST))
         valid = false;
 
     file.close();

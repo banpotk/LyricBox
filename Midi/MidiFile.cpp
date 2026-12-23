@@ -1,8 +1,10 @@
 #include "MidiFile.h"
 
 #include "MidiHelper.h"
-
 #include <cstdlib>
+#include <exception>
+#include <algorithm>
+#include <QDebug>
 
 // ========================================================
 bool isGreaterThan(MidiEvent* e1, MidiEvent* e2)
@@ -50,7 +52,7 @@ QVector<MidiEvent *> MidiFile::controllerAndProgramEvents()
     for (MidiEvent *e : fProgramChangeEvents)
         evnts.append(e);
 
-    qStableSort(evnts.begin(), evnts.end(), isGreaterThan);
+    std::stable_sort(evnts.begin(), evnts.end(), isGreaterThan);
     return evnts;
 }
 
@@ -62,6 +64,7 @@ void MidiFile::clear()
     fDivision = PPQ;
 
     fLyrics = "";
+    fTexts = "";
     fLyricscursor.clear();
 
     for (MidiEvent *e : fEvents)
@@ -70,6 +73,7 @@ void MidiFile::clear()
     fEvents.clear();
     fTempoEvents.clear();
     fLyricsEvents.clear();
+    fTextEvents.clear();
     fControllerEvents.clear();
     fProgramChangeEvents.clear();
     fTimeSignatureEvents.clear();
@@ -156,7 +160,7 @@ bool MidiFile::read(QFile *in, bool seekFileChunkID)
         uint32_t tick = 0, delta = 0;
         unsigned char status, runningStatus = 0;
         bool endOfTrack = false;
-
+        bool isWordTrack = false;
         while (in->pos() < (chunkStart + chunkSize) && !endOfTrack && !in->atEnd()) {
 
             delta = readVariableLengthQuantity(in);
@@ -239,7 +243,7 @@ bool MidiFile::read(QFile *in, bool seekFileChunkID)
                     case 0xF0:
                     case 0xF7:
                         lenght = readVariableLengthQuantity(in);
-                        data[0] = status;
+                        data.append(static_cast<char>(status));  // Qt6: [] on empty QByteArray asserts
                         data += in->read(lenght);
                         createSysExEvent(t, tick, delta, data);
                         break;
@@ -248,7 +252,17 @@ bool MidiFile::read(QFile *in, bool seekFileChunkID)
                         in->getChar(&number);
                         lenght = readVariableLengthQuantity(in);
                         data = in->read(lenght);
-                        createMetaEvent(t, tick, delta, number, data);
+                        if (number == 0x2F && in->pos() < (chunkStart + chunkSize)
+                                && !in->atEnd()) {
+                            in->read(1);
+                        }
+			                  // Check Word Track
+			                  if (number == 0x03 && data == QByteArray::fromStdString("Words"))
+				                    isWordTrack = true;
+			                  // Write only text in Word track
+			                  if (!(!isWordTrack && number == 0x01)) {
+                            createMetaEvent(t, tick, delta, number, data);
+                        }
                         if (number == 0x2F) {
                             endOfTrack = true;
                         }
@@ -265,22 +279,50 @@ bool MidiFile::read(QFile *in, bool seekFileChunkID)
 
     } // For loop read tracks
 
-    qStableSort(fEvents.begin(), fEvents.end(), isGreaterThan);
-    qStableSort(fTempoEvents.begin(), fTempoEvents.end(), isGreaterThan);
-    qStableSort(fLyricsEvents.begin(), fLyricsEvents.end(), isGreaterThan);
-    qStableSort(fControllerEvents.begin(), fControllerEvents.end(), isGreaterThan);
-    qStableSort(fProgramChangeEvents.begin(), fProgramChangeEvents.end(), isGreaterThan);
-    qStableSort(fTimeSignatureEvents.begin(), fTimeSignatureEvents.end(), isGreaterThan);
+    std::stable_sort(fEvents.begin(), fEvents.end(), isGreaterThan);
+    std::stable_sort(fTempoEvents.begin(), fTempoEvents.end(), isGreaterThan);
+    std::stable_sort(fLyricsEvents.begin(), fLyricsEvents.end(), isGreaterThan);
+    std::stable_sort(fTextEvents.begin(), fTextEvents.end(), isGreaterThan);
+    std::stable_sort(fControllerEvents.begin(), fControllerEvents.end(), isGreaterThan);
+    std::stable_sort(fProgramChangeEvents.begin(), fProgramChangeEvents.end(), isGreaterThan);
+    std::stable_sort(fTimeSignatureEvents.begin(), fTimeSignatureEvents.end(), isGreaterThan);
 
     in->close();
 
+    long timerTick = 0;
     for (auto e : fLyricsEvents) {
         QString lyr = e->data();
-        for (auto chr : lyr)
+        for (int i = 0; i < lyr.length(); ++i)
             fLyricscursor.append(e->tick());
+        lyr.replace(QString("/"),QString("\n"));
+	    lyr.replace(QString("\\"),QString("\n"));
         fLyrics += lyr;
     }
 
+    if (fLyrics.isEmpty())
+    {
+	    fLyricscursor.clear();
+    }
+
+    for (auto e : fTextEvents) {
+	    QString texts = e->data();
+
+	    if (texts.contains("@", Qt::CaseInsensitive)) {
+		    if (texts.contains("@T", Qt::CaseInsensitive))
+    			    fTexts += texts;
+    	    }
+	    else
+	    {
+		    for (int i = 0; i < texts.length(); ++i) {
+			    timerTick = e->tick();
+			    if (timerTick > 1)
+    	        		fLyricscursor.append(timerTick);
+		    }
+		    texts.replace(QString("/"),QString("\n"));
+		    texts.replace(QString("\\"),QString("\n"));
+		    fLyrics += texts;
+	    }
+    }
     return true;
 }
 
@@ -316,6 +358,8 @@ MidiEvent *MidiFile::createMetaEvent(int track, uint32_t tick, uint32_t delta, i
         fTempoEvents.append(me);
     if (me->metaEventType() == MidiMetaType::Lyrics)
         fLyricsEvents.append(me);
+    if (me->metaEventType() == MidiMetaType::TextEvent)
+        fTextEvents.append(me);
     if (me->metaEventType() == MidiMetaType::TimeSignature)
         fTimeSignatureEvents.append(me);
 
@@ -488,7 +532,7 @@ uint32_t MidiFile::tickFromBar(int barNumber)
 
     for (const SignatureBeat &sigBeat : MidiHelper::calculateBeats(this)) {
         uint32_t nBar = lastBar + ((sigBeat.nBeat - lastBeat) / sigBeat.nBeatInBar);
-        if (nBar >= barNumber) {
+        if (nBar >= static_cast<uint32_t>(barNumber)) {
             result = (barNumber - lastBar) * lastBeatInBar * fResolution;
             lastBar = barNumber;
             break;
@@ -499,7 +543,7 @@ uint32_t MidiFile::tickFromBar(int barNumber)
         }
     }
 
-    if (barNumber > lastBar)
+    if (static_cast<uint32_t>(barNumber) > lastBar)
         result = (barNumber - lastBar) * lastBeatInBar * fResolution;
 
     return result;
@@ -627,14 +671,17 @@ int MidiFile::firstBpm(QFile *in)
     in->seek(0);
 
     QByteArray buffer = in->readAll();
-    int index = buffer.indexOf(0xFF51, 0);
+    // Tempo meta event is the byte sequence FF 51 03 tt tt tt. indexOf(char)
+    // truncated 0xFF51 to 0x51 and matched any stray 0x51 byte; search the real
+    // two-byte marker instead, then seek to the 0x51 meta-type byte.
+    int index = buffer.indexOf(QByteArray::fromHex("ff51"), 0);
 
     if (index == -1) {
         in->close();
         return 120;
     }
     else {
-        in->seek(index);
+        in->seek(index + 1);
         char metaNumber;//, lenght;
         in->getChar(&metaNumber);
         //in->getChar(&lenght);
@@ -655,5 +702,3 @@ int MidiFile::firstBpm(QFile *in)
         return 60000000 / midi_tempo;
     }
 }
-
-

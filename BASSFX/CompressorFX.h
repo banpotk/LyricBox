@@ -27,12 +27,18 @@ public:
     void setBypass(bool b);
     void reset();
 
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+
 private:
     float fGain = 0.0f;
     float fAttack = 10.0f;
     float fRelease = 200.0f;
     float fThreshold = -15.0f;
     float fRatio = 3.0f;
+
+    double mSr = 44100.0;
+    double mEnv = 0.0;   // linear envelope
 };
 
 #endif // COMPRESSORFX_H

@@ -1,10 +1,42 @@
 #include "LyricsWidget.h"
 
-#include <QPainter>
+#include "Background.h"
 
+#include <QPainter>
+#include <QPainterPath>
+#include <QPaintEvent>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QtMath>
+#include <QWindow>
+
+
+// ขนาด pixmap เชิงตรรกะ (หารด้วย devicePixelRatio): pixmap แบบ HiDPI มีขนาดพิกเซลจริงใหญ่กว่า
+// จุดที่ตำแหน่ง/พื้นที่วาดอ้างขนาด pixmap ต้องใช้ค่านี้ ไม่ใช่ width()/height() ตรง ๆ
+static int logicalPixmapWidth(const QPixmap &pix)
+{
+    return qRound(pix.width() / pix.devicePixelRatio());
+}
+
+static int logicalPixmapHeight(const QPixmap &pix)
+{
+    return qRound(pix.height() / pix.devicePixelRatio());
+}
 
 LyricsWidget::LyricsWidget(QWidget *parent) : QWidget(parent)
 {
+    // Paint every pixel of the damaged region ourselves (see paintEvent).
+    // Without this, Qt erases a partial update's region to transparent
+    // before painting, and at a fractional devicePixelRatio the erased
+    // device-pixel ring around the region is larger than the region the
+    // paint clip actually covers -- leaving a 1 px transparent outline
+    // (the desktop showing through) around the lyrics updateArea.
+    setAttribute(Qt::WA_OpaquePaintEvent);
+
+    bgWidget = qobject_cast<Background *>(parent);
+    if (bgWidget)
+        bgWidget->registerLyricsWidget(this);
+
     animation = new QVariantAnimation(this);
     animation->setDuration(300);
 
@@ -30,6 +62,15 @@ LyricsWidget::LyricsWidget(QWidget *parent) : QWidget(parent)
 
     connect(animation, SIGNAL(valueChanged(QVariant)),
             this, SLOT(onAnimationValueChanged(QVariant)));
+}
+
+void LyricsWidget::setBackgroundWidget(Background *bg)
+{
+    bgWidget = bg;
+    // ลงทะเบียนกับ Background เพื่อให้ background ที่เปลี่ยนมีผลทันที
+    // (update() ของ Background ไม่ทำให้ตัวที่วาดทับ repaint เอง)
+    if (bgWidget)
+        bgWidget->registerLyricsWidget(this);
 }
 
 LyricsWidget::~LyricsWidget()
@@ -79,7 +120,7 @@ void LyricsWidget::setLyrics(const QString &lyr, const QVector<long> &curs)
     lyrics.clear();
 
     if (lyr.length() > 0) {
-        lyrics = lyr.split(QRegExp("\n|\r\n|\r"));
+        lyrics = lyr.split(QRegularExpression("\n|\r\n|\r"));
     } else {
         lyrics.append("");
         lyrics.append("");
@@ -113,7 +154,7 @@ void LyricsWidget::setLyricsTemp(const QString &lyr, const QVector<long> &curs)
     lyricsTemp.clear();
 
     if (lyr.length() > 0) {
-        lyricsTemp = lyr.split(QRegExp("\n|\r\n|\r"));
+        lyricsTemp = lyr.split(QRegularExpression("\n|\r\n|\r"));
     } else {
         lyricsTemp.append("");
         lyricsTemp.append("");
@@ -137,6 +178,19 @@ void LyricsWidget::setLyricsTemp(const QString &lyr, const QVector<long> &curs)
         cursorsTemp.insert(index, cursorsTemp[index]);
         index++;
     }
+}
+
+void LyricsWidget::switchToLyricsTemp()
+{
+    animation->stop();
+
+    lyrics = lyricsTemp;
+    cursors = cursorsTemp;
+
+    lyricsTemp.clear();
+    cursorsTemp.clear();
+
+    reset();
 }
 
 void LyricsWidget::setPositionCursor(int tick)
@@ -322,21 +376,7 @@ void LyricsWidget::setSeekPositionCursor(int tick)
 
     updateArea = calculateUpdateArea();
     cursor_width = cursor_toEnd;
-
     update();
-}
-
-void LyricsWidget::switchToLyricsTemp()
-{
-    animation->stop();
-
-    lyrics = lyricsTemp;
-    cursors = cursorsTemp;
-
-    lyricsTemp.clear();
-    cursorsTemp.clear();
-
-    reset();
 }
 
 void LyricsWidget::setTextFont(const QFont &f)
@@ -471,10 +511,11 @@ void LyricsWidget::setTextLine1(const QString &text, bool andUpdate)
 {
     tLine1 = text;
 
-    pixLine1 = QPixmap(calculateLineSize(text));
+    const QSize lineSize = calculateLineSize(text);
+    pixLine1 = QPixmap(lineSize);
     drawTextToPixmap(&pixLine1, text);
 
-    pixCurLine1 = QPixmap(pixLine1.size());
+    pixCurLine1 = QPixmap(lineSize);
     drawCursorTextToPixmap(&pixCurLine1, text);
 
     if (andUpdate)
@@ -485,25 +526,69 @@ void LyricsWidget::setTextLine2(const QString &text, bool andUpdate)
 {
     tLine2 = text;
 
-    pixLine2 = QPixmap(calculateLineSize(text));
+    const QSize lineSize = calculateLineSize(text);
+    pixLine2 = QPixmap(lineSize);
     drawTextToPixmap(&pixLine2, text);
 
-    pixCurLine2 = QPixmap(pixLine2.size());
+    pixCurLine2 = QPixmap(lineSize);
     drawCursorTextToPixmap(&pixCurLine2, text);
 
     if (andUpdate)
         update();
 }
 
-void LyricsWidget::resizeEvent(QResizeEvent *event)
+void LyricsWidget::regeneratePixmapsIfScaleChanged()
 {
+    const qreal dpr = devicePixelRatioF();
+    const bool stale = (!pixLine1.isNull() && pixLine1.devicePixelRatio() != dpr)
+                    || (!pixLine2.isNull() && pixLine2.devicePixelRatio() != dpr);
+    if (!stale)
+        return;
+
+    // สเกลจอเปลี่ยนจากตอนสร้าง pixmap: วาดบรรทัดปัจจุบันใหม่ที่ความละเอียดปัจจุบันทันที
+    if (!tLine1.isEmpty())
+        setTextLine1(tLine1, false);
+    if (!tLine2.isEmpty())
+        setTextLine2(tLine2, false);
+    update();
+}
+
+void LyricsWidget::resizeEvent(QResizeEvent *)
+{
+    regeneratePixmapsIfScaleChanged();
     update();
     updateArea = calculateUpdateArea();
+}
+
+void LyricsWidget::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+
+    // ผูกสัญญาณย้ายจอไว้ครั้งเดียว: ย้ายหน้าต่างไปจอที่สเกลต่างกันแล้วให้วาด pixmap ใหม่เอง
+    if (!mScreenChangedConnected) {
+        if (auto *wh = windowHandle()) {
+            connect(wh, &QWindow::screenChanged, this,
+                    [this](QScreen *) { regeneratePixmapsIfScaleChanged(); });
+            mScreenChangedConnected = true;
+        }
+    }
+    regeneratePixmapsIfScaleChanged();
 }
 
 void LyricsWidget::paintEvent(QPaintEvent *event)
 {
     QPainter p(this);
+
+    // Repaint the background under the lyrics first. LyricsWidget and its
+    // Background occupy the same geometry in both usages (main window and
+    // second monitor), so the event rect can be used as-is.
+    if (bgWidget) {
+        bgWidget->paintBackground(p, event->rect());
+    } else {
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.fillRect(event->rect(), Qt::transparent);
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    }
 
     QPoint p1 = getLine1Point();
     QPoint p2 = getLine2Point();
@@ -514,7 +599,7 @@ void LyricsWidget::paintEvent(QPaintEvent *event)
     if (isLine1) {
         int x = p1.x();
         int y = p1.y();
-        QRect rect(x, y, pixLine1.width(), pixLine1.height());
+        QRect rect(x, y, logicalPixmapWidth(pixLine1), logicalPixmapHeight(pixLine1));
         QRect inRect(rect.x(), rect.y(), cursor_width, rect.height());
         //QRegion r(rect);
         //r = r.intersected(inRect);
@@ -526,7 +611,7 @@ void LyricsWidget::paintEvent(QPaintEvent *event)
     else {
         int x = p2.x();
         int y = p2.y();
-        QRect rect(x, y, pixLine2.width(), pixLine2.height());
+        QRect rect(x, y, logicalPixmapWidth(pixLine2), logicalPixmapHeight(pixLine2));
         QRect inRect(rect.x(), rect.y(), cursor_width, rect.height());
         //QRegion r(rect);
         //r = r.intersected(inRect);
@@ -560,7 +645,7 @@ QVector<int> LyricsWidget::getCharsWidth(const QString &text)
     QFontMetrics m(f);
 
     for (int i=0; i<text.length(); i++) {
-        int w = m.width(text.left(i+1)) + getAllBorderSize();
+        int w = m.horizontalAdvance(text.left(i+1)) + getAllBorderSize();
         cl.append(w);
     }
 
@@ -577,17 +662,40 @@ QRect LyricsWidget::calculateUpdateArea()
         QPoint p = getLine1Point();
         r.setX(p.x());
         r.setY(p.y());
-        r.setWidth(pixLine1.width());
-        r.setHeight(pixLine1.height());
+        r.setWidth(logicalPixmapWidth(pixLine1));
+        r.setHeight(logicalPixmapHeight(pixLine1));
     }
     else {
         QPoint p = getLine2Point();
         r.setX(p.x());
         r.setY(p.y());
-        r.setWidth(pixLine2.width());
-        r.setHeight(pixLine2.height());
+        r.setWidth(logicalPixmapWidth(pixLine2));
+        r.setHeight(logicalPixmapHeight(pixLine2));
     }
-    return r;
+
+    // Expand the rect so every edge lies on the device-pixel grid.
+    // updateArea is passed to QWidget::update(), which turns it into a
+    // device-pixel damage rect by flooring/ceiling its edges, while the
+    // paint clip is produced by rounding them. At a fractional
+    // devicePixelRatio (e.g. 1.5) the damage rect is then 1 device pixel
+    // larger than the clip on some edges, and the backing store clears
+    // that ring to transparent before painting -- nothing repaints it, so
+    // a 1 px outline of the desktop shows through around the lyrics while
+    // they are on screen. With all edges on the grid, damage and clip
+    // agree exactly and no ring is left unpainted.
+    const qreal dpr = devicePixelRatioF();
+    int step = 1;
+    for (int s = 1; s <= 16; ++s) {
+        if (qAbs(s * dpr - qRound(s * dpr)) < 0.01) {
+            step = s;
+            break;
+        }
+    }
+    const int x0 = qFloor(r.x() / static_cast<qreal>(step)) * step;
+    const int y0 = qFloor(r.y() / static_cast<qreal>(step)) * step;
+    const int x1 = qCeil((r.x() + r.width()) / static_cast<qreal>(step)) * step;
+    const int y1 = qCeil((r.y() + r.height()) / static_cast<qreal>(step)) * step;
+    return QRect(x0, y0, x1 - x0, y1 - y0);
 }
 
 QSize LyricsWidget::calculateLineSize(const QString &text)
@@ -596,10 +704,10 @@ QSize LyricsWidget::calculateLineSize(const QString &text)
     if (autoFontSize) {
         QFont f = getPerfectFont(text);
         QFontMetrics m(f);
-        s.setWidth(m.width(text) + getAllBorderSize() * 2);
+        s.setWidth(m.horizontalAdvance(text) + getAllBorderSize() * 2);
         s.setHeight(f.pointSize() * 2.5);
     } else {
-        s.setWidth( fontMetrics().width(text)
+        s.setWidth( fontMetrics().horizontalAdvance(text)
                     + getAllBorderSize() *2 );
         s.setHeight( font().pointSize() * 2.5 );
     }
@@ -616,7 +724,7 @@ QFont LyricsWidget::getPerfectFont(const QString &text)
 {
     QFont f = font();
     QFontMetrics m(f);
-    while (m.width(text) > this->width() - (getAllBorderSize() * 2)) {
+    while (m.horizontalAdvance(text) > this->width() - (getAllBorderSize() * 2)) {
         f.setPointSize(f.pointSize() - 2);
         m = QFontMetrics(f);
     }
@@ -629,7 +737,7 @@ QPoint LyricsWidget::getLine1Point()
     p.setY(this->height() - line1_y);
     switch (line1_p) {
     case LinePosition::Center: {
-        int x = (this->width() - pixLine1.width()) / 2;
+        int x = (this->width() - logicalPixmapWidth(pixLine1)) / 2;
         p.setX(x);
         break;
     }
@@ -638,7 +746,7 @@ QPoint LyricsWidget::getLine1Point()
         break;
     }
     case LinePosition::Right: {
-        p.setX( this->width() - (pixLine1.width() + 5) );
+        p.setX( this->width() - (logicalPixmapWidth(pixLine1) + 5) );
         break;
     }
     }
@@ -652,7 +760,7 @@ QPoint LyricsWidget::getLine2Point()
     p.setY(this->height() - line2_y);
     switch (line2_p) {
     case LinePosition::Center: {
-        int x = (this->width() - pixLine2.width()) / 2;
+        int x = (this->width() - logicalPixmapWidth(pixLine2)) / 2;
         p.setX(x);
         break;
     }
@@ -661,7 +769,7 @@ QPoint LyricsWidget::getLine2Point()
         break;
     }
     case LinePosition::Right: {
-        p.setX( this->width() - (pixLine2.width() + 5) );
+        p.setX( this->width() - (logicalPixmapWidth(pixLine2) + 5) );
         break;
     }
     }
@@ -669,11 +777,22 @@ QPoint LyricsWidget::getLine2Point()
     return p;
 }
 
+void LyricsWidget::setupHiDpiPixmap(QPixmap *pix) const
+{
+    const qreal dpr = devicePixelRatioF();
+    if (dpr > 1.0 && !pix->isNull()) {
+        QPixmap hi(pix->size() * dpr);
+        hi.setDevicePixelRatio(dpr);
+        *pix = hi;
+    }
+}
+
 void LyricsWidget::drawTextToPixmap(QPixmap *pix, const QString &text)
 {
+    setupHiDpiPixmap(pix);
     pix->fill(Qt::transparent);
-    QPainter p(pix);
-    p.setRenderHints(QPainter::Antialiasing);
+    QPainter p(pix);   // ไม่ต้อง scale เอง: Qt สเกลพิกัดเชิงตรรกะให้ pixmap ที่มี devicePixelRatio แล้ว
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
     QFont f = autoFontSize ? getPerfectFont(text) : font();
     QPainterPath path;
@@ -721,9 +840,10 @@ void LyricsWidget::drawTextToPixmap(QPixmap *pix, const QString &text)
 
 void LyricsWidget::drawCursorTextToPixmap(QPixmap *pix, const QString &text)
 {
+    setupHiDpiPixmap(pix);
     pix->fill(Qt::transparent);
-    QPainter p(pix);
-    p.setRenderHints(QPainter::Antialiasing);
+    QPainter p(pix);   // ไม่ต้อง scale เอง: Qt สเกลพิกัดเชิงตรรกะให้ pixmap ที่มี devicePixelRatio แล้ว
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
     QFont f = autoFontSize ? getPerfectFont(text) : font();
     QPainterPath path;

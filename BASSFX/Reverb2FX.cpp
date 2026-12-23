@@ -22,20 +22,6 @@ void Reverb2FX::on()
 
     if (stream == 0)
         return;
-
-    // --------------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_FREEVERB, priority);
-
-    BASS_BFX_FREEVERB rv;
-    rv.fDryMix = fDryMix;
-    rv.fWetMix = fWetMix;
-    rv.fRoomSize = fRoomSize;
-    rv.fDamp = fDamp;
-    rv.fWidth = fWidth;
-    rv.lChannel = BASS_BFX_CHANALL;
-
-    BASS_FXSetParameters(fx, &rv);
 }
 
 void Reverb2FX::off()
@@ -47,10 +33,6 @@ void Reverb2FX::off()
 
     if (stream == 0)
         return;
-
-    // ------------------------------------
-
-    BASS_ChannelRemoveFX(stream, fx);
 }
 
 void Reverb2FX::setDryMix(float dm)
@@ -64,13 +46,6 @@ void Reverb2FX::setDryMix(float dm)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_FREEVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fDryMix = fDryMix;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void Reverb2FX::setWetMix(float wd)
@@ -84,13 +59,6 @@ void Reverb2FX::setWetMix(float wd)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_FREEVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fWetMix = fWetMix;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void Reverb2FX::setRoomSize(float rSize)
@@ -104,13 +72,6 @@ void Reverb2FX::setRoomSize(float rSize)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_FREEVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fRoomSize = fRoomSize;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void Reverb2FX::setDamp(float dp)
@@ -124,13 +85,6 @@ void Reverb2FX::setDamp(float dp)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_FREEVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fDamp = fDamp;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void Reverb2FX::setWidth(float wth)
@@ -144,13 +98,6 @@ void Reverb2FX::setWidth(float wth)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_FREEVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fWidth = fWidth;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 QList<float> Reverb2FX::params()
@@ -205,4 +152,21 @@ void Reverb2FX::reset()
     setRoomSize(0.5f);
     setDamp(0.5f);
     setWidth(1.0f);
+}
+
+void Reverb2FX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    mVerb.setSampleRate(sampleRate);
+}
+
+void Reverb2FX::processBlock(float *left, float *right, int len)
+{
+    // BASS freeverb params map straight onto our Freeverb (wet/dry are linear
+    // gains; undo Freeverb's internal SCALE_WET/SCALE_DRY so levels match).
+    float room = fRoomSize; if (room < 0) room = 0; if (room > 1) room = 1;
+    float damp = fDamp;     if (damp < 0) damp = 0; if (damp > 1) damp = 1;
+    float wid  = fWidth;    if (wid  < 0) wid  = 0; if (wid  > 1) wid  = 1;
+    mVerb.setParams(room, damp, fWetMix / 3.0f, fDryMix / 2.0f, wid);
+    mVerb.process(left, right, len);
 }

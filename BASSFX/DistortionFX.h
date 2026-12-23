@@ -3,6 +3,8 @@
 
 #include "FX.h"
 
+#include "Midi/Biquad.h"
+
 class DistortionFX : public FX
 {
 public:
@@ -27,12 +29,18 @@ public:
     void setBypass(bool b);
     void reset();
 
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+
 private:
     float fGain = -18.0f;
     float fEdge = 15.0f;
     float fPostEQCenterFrequency = 2400.0f;
     float fPostEQBandwidth = 2400.0f;
     float fPreLowpassCutoff = 8000.0f;
+
+    double mSr = 44100.0;
+    BiquadStereo mPreLP, mPostEQ;
 };
 
 #endif // DISTORTIONFX_H

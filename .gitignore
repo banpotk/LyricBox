@@ -32,9 +32,30 @@
 *.app
 
 # HNK
-Midi/HNKFileComp.h
+Midi/lz77.h
 Midi/HNKFile.h
 Midi/HNKFile.cpp
+Midi/HNKFileComp.h
+Midi/EMKFile.cpp
+Midi/EMKFile.h
+Midi/EMKFileComp.h
 
-HandyKaraoke.pro.user
-HandyKaraoke.pro.user.*
+LyricBox\.pro\.user
+LyricBox
+Makefile
+
+claude-session.txt
+build-qt6
+build-qt6/*
+.claude
+.claude/*
+.flatpak-builder
+build-flatpak
+build-appimage
+PLAN.md
+Midi/MKKFile.cpp
+Midi/MKKFile.h
+Midi/MKKFileComp.h
+Midi/SMDFile.cpp
+Midi/SMDFile.h
+Midi/SMDFileComp.h

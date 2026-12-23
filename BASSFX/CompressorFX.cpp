@@ -18,13 +18,6 @@ void CompressorFX::setGain(float g)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_COMPRESSOR2 cp;
-    if (BASS_FXGetParameters(fx, &cp))
-    {
-        cp.fGain = fGain;
-        BASS_FXSetParameters(fx, &cp);
-    }
 }
 
 void CompressorFX::setAttack(float a)
@@ -33,13 +26,6 @@ void CompressorFX::setAttack(float a)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_COMPRESSOR2 cp;
-    if (BASS_FXGetParameters(fx, &cp))
-    {
-        cp.fAttack = fAttack;
-        BASS_FXSetParameters(fx, &cp);
-    }
 }
 
 void CompressorFX::setRelease(float r)
@@ -48,13 +34,6 @@ void CompressorFX::setRelease(float r)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_COMPRESSOR2 cp;
-    if (BASS_FXGetParameters(fx, &cp))
-    {
-        cp.fRelease = fRelease;
-        BASS_FXSetParameters(fx, &cp);
-    }
 }
 
 void CompressorFX::setThreshold(float t)
@@ -63,13 +42,6 @@ void CompressorFX::setThreshold(float t)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_COMPRESSOR2 cp;
-    if (BASS_FXGetParameters(fx, &cp))
-    {
-        cp.fThreshold = fThreshold;
-        BASS_FXSetParameters(fx, &cp);
-    }
 }
 
 void CompressorFX::setRatio(float r)
@@ -78,13 +50,6 @@ void CompressorFX::setRatio(float r)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_COMPRESSOR2 cp;
-    if (BASS_FXGetParameters(fx, &cp))
-    {
-        cp.fRatio = fRatio;
-        BASS_FXSetParameters(fx, &cp);
-    }
 }
 
 QList<float> CompressorFX::params()
@@ -135,25 +100,6 @@ void CompressorFX::setBypass(bool b)
 
     if (stream == 0)
         return;
-
-    if (_on)
-    {
-        fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_COMPRESSOR2, priority);
-
-        BASS_BFX_COMPRESSOR2 cp;
-        cp.fGain = fGain;
-        cp.fAttack = fAttack;
-        cp.fRelease = fRelease;
-        cp.fThreshold = fThreshold;
-        cp.fRatio = fRatio;
-        cp.lChannel = BASS_BFX_CHANALL;
-
-        BASS_FXSetParameters(fx, &cp);
-    }
-    else
-    {
-        BASS_ChannelRemoveFX(stream, fx);
-    }
 }
 
 void CompressorFX::reset()
@@ -163,4 +109,38 @@ void CompressorFX::reset()
     setRelease(200.0f);
     setThreshold(-15.0f);
     setRatio(3.0f);
+}
+
+#include <cmath>
+#include <algorithm>
+
+void CompressorFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    mEnv = 0.0;
+}
+
+void CompressorFX::processBlock(float *left, float *right, int len)
+{
+    double atkCoef = std::exp(-1.0 / (std::max(0.1f, fAttack)  * 0.001 * mSr));
+    double relCoef = std::exp(-1.0 / (std::max(0.1f, fRelease) * 0.001 * mSr));
+    double makeup  = std::pow(10.0, fGain / 20.0);
+    double ratio   = (fRatio < 1.0f) ? 1.0f : fRatio;
+
+    for (int i = 0; i < len; i++) {
+        double s = std::fabs(left[i]) > std::fabs(right[i]) ? std::fabs(left[i]) : std::fabs(right[i]);
+        double coef = (s > mEnv) ? atkCoef : relCoef;
+        mEnv = coef * mEnv + (1.0 - coef) * s;
+        double gain = 1.0;
+        if (mEnv > 1e-9) {
+            double lvlDb = 20.0 * std::log10(mEnv);
+            if (lvlDb > fThreshold) {
+                double outDb = fThreshold + (lvlDb - fThreshold) / ratio;
+                gain = std::pow(10.0, (outDb - lvlDb) / 20.0);
+            }
+        }
+        gain *= makeup;
+        left[i]  = (float)(left[i]  * gain);
+        right[i] = (float)(right[i] * gain);
+    }
 }

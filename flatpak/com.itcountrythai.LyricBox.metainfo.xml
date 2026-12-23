@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.itcountrythai.LyricBox</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>LyricBox</name>
+  <summary>Thai karaoke MIDI player with a software synthesizer</summary>
+
+  <developer id="com.itcountrythai">
+    <name>IT Country</name>
+  </developer>
+
+  <description>
+    <p>
+      LyricBox is a karaoke MIDI player for Thai song formats (NCN/EMK and
+      HNK). It renders MIDI through a built-in FluidSynth software synthesizer
+      with per-instrument SoundFont mapping, a full channel mixer, bus grouping
+      and multi-device output, and hosts LV2/LADSPA audio effects and
+      instruments.
+    </p>
+    <ul>
+      <li>FluidSynth soundfont playback with per-instrument mapping and volume</li>
+      <li>Channel mixer, 16 bus groups, and multi-device audio output</li>
+      <li>Built-in effects plus LV2/LADSPA effect and instrument hosting</li>
+      <li>Lyrics display with a second-monitor mode</li>
+      <li>System light/dark theme following the desktop preference</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">com.itcountrythai.LyricBox.desktop</launchable>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+
+  <url type="homepage">https://git.itcountrythai.com/itcountry/LyricBox</url>
+  <url type="bugtracker">https://git.itcountrythai.com/itcountry/LyricBox/issues</url>
+
+  <provides>
+    <binary>LyricBox</binary>
+  </provides>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="1.0.0" date="2026-12-12">
+      <description>
+        <p>Linux port: FluidSynth backend, LV2/LADSPA hosting, Qt6, system theme.</p>
+      </description>
+    </release>
+  </releases>
+</component>

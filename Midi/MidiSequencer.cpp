@@ -61,10 +61,8 @@ void MidiSequencer::setPositionTick(int t)
     uint32_t tick = 0;
     if (t < _startTick)
         tick = _startTick;
-    else if ((_endTick > 0) && (t > _endTick))
+    else if (t > _endTick)
         tick = _endTick;
-    else if (t > durationTick())
-        tick = durationTick();
     else
         tick = t;
 
@@ -107,6 +105,13 @@ bool MidiSequencer::load(const QString &file, bool seekFileChunkID)
 {
     if (!_stopped)
         stop();
+
+    if (_endEvent != nullptr) {
+        _midi->takeEvent(_endEventIndex);
+        delete _endEvent;
+        _endEvent = nullptr;
+        _endEventIndex = 0;
+    }
 
     if (!_midi->read(file, seekFileChunkID))
         return false;
@@ -193,18 +198,18 @@ void MidiSequencer::setEndTick(int tick)
 
         int index;
 
-        if (tick >= halfEvent->tick()) {
+        if (tick >= static_cast<int>(halfEvent->tick())) {
             index = _midi->events().size() - 1;
             for (int i = index; i >= 0; i--) {
                 index = i;
-                if (_midi->events()[i]->tick() < tick)
+                if (static_cast<int>(_midi->events()[i]->tick()) < tick)
                     break;
             }
         } else {
             index = 0;
             for (int i = index; i < _midi->events().size(); i++) {
                 index = i;
-                if (_midi->events()[i]->tick() >= tick)
+                if (static_cast<int>(_midi->events()[i]->tick()) >= tick)
                     break;
             }
         }
@@ -247,23 +252,10 @@ void MidiSequencer::run()
     _mutex.unlock();
 
     if (_positionTick <= _startTick) {
-        for (MidiEvent *e : _midi->events()) {
-            if (e->tick() >= _startTick)
+        for (MidiEvent *e : _midi->controllerAndProgramEvents()) {
+            if (e->tick() > static_cast<uint32_t>(_startTick))
                 break;
-            if (e->eventType() != MidiEventType::Meta)
-                switch (e->eventType()) {
-                case MidiEventType::NoteOff:
-                case MidiEventType::NoteOn:
-                    break;
-                default:
-                    emit playingEvent(*e);
-                }
-            else if (e->metaEventType() == MidiMetaType::SetTempo) {
-                if (_midi->isSingleTempo() && (e != _midi->tempoEvents()[0]))
-                    continue;
-                _midiBpm = e->bpm();
-                emit bpmChanged(_midiBpm + _midiSpeed);
-            }
+            emit playingEvent(e);
         }
     }
 
@@ -283,7 +275,7 @@ void MidiSequencer::run()
             evt.setData2(0);
             for (int ch = 0; ch < 16; ch++) {
                 evt.setChannel(ch);
-                emit playingEvent(evt);
+                emit playingEvent(&evt);
             }
             seqEnded = true;
             break;
@@ -315,7 +307,8 @@ void MidiSequencer::run()
 
         } else { // Meta event
             if (_midi->events()[i]->metaEventType() == MidiMetaType::SetTempo) {
-                if (_midi->isSingleTempo() && (_midi->events()[i] != _midi->tempoEvents()[0])) {
+                if (_midi->isSingleTempo() && !_midi->tempoEvents().isEmpty()
+                        && (_midi->events()[i] != _midi->tempoEvents()[0])) {
                     _playedIndex = i;
                     _positionTick = _midi->events()[i]->tick();
                     _mutex.unlock();
@@ -326,7 +319,7 @@ void MidiSequencer::run()
             }
         }
 
-        emit playingEvent(*_midi->events()[i]);
+        emit playingEvent(_midi->events()[i]);
 
         _playedIndex = i;
         _positionTick = _midi->events()[i]->tick();
@@ -339,6 +332,8 @@ void MidiSequencer::run()
         _mutex.lock();
         _finished = true;
         _mutex.unlock();
+
+        emit finished();
     }
 }
 
@@ -346,7 +341,7 @@ int MidiSequencer::eventIndexFromTick(int tick)
 {
     int index = 0;
     for (MidiEvent *e :_midi->events()) {
-        if (e->tick() >= tick)
+        if (e->tick() >= static_cast<uint32_t>(tick))
             break;
 
         index++;

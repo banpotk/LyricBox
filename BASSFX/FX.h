@@ -1,12 +1,8 @@
 #ifndef FX_H
 #define FX_H
 
-#include <bass.h>
-#include <bass_fx.h>
-
-#ifndef __linux__
-#include <bass_vst.h>
-#endif
+#include "Midi/BassTypes.h"
+#include "Midi/AudioEffect.h"
 
 #include <QObject>
 
@@ -25,14 +21,21 @@ enum class FXType {
     Reverb,
     VSTEffects,
     Chorus2,
-    Reverb2
+    Reverb2,
+    Plugin      // LADSPA/LV2 hosted effect (Linux)
 };
 
 class FX
+    : public AudioEffect
 {
 public:
     FX(int priority = 1);
     virtual ~FX();
+
+    // Linux float-DSP hooks (see AudioEffect). Default: pass-through / off.
+    // Effect subclasses that have a Linux DSP implementation override these.
+    void processBlock(float *left, float *right, int len) override { (void)left;(void)right;(void)len; }
+    bool effectActive() const override { return _on; }
 
     bool isOn() { return _on; }
     bool isBypass() { return !_on; }
@@ -46,7 +49,7 @@ public:
     virtual void setProgram(int programIndex) { this->programIndex = programIndex; }
 
     virtual QByteArray chunk() { return QByteArray(); }
-    virtual void setChunk(const QByteArray &cnk) { Q_UNUSED(cnk) }
+    virtual void setChunk(const QByteArray &) {}
 
     virtual QList<float> params() = 0;
     virtual void setParams(const QList<float> &params) = 0;
@@ -56,10 +59,6 @@ public:
 
     // ================================================================
 
-    #ifndef __linux__
-    static QList<float> getVSTParams(DWORD vstHandle);
-    static void setVSTParams(DWORD fxHandle, const QList<float> &params);
-    #endif
 
 protected:
     DWORD stream;

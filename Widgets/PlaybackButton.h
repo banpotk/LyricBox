@@ -2,6 +2,7 @@
 #define PLAYBACKBUTTON_H
 
 #include <QToolButton>
+#include <QEnterEvent>
 
 class PlaybackButton : public QToolButton
 {
@@ -14,7 +15,7 @@ public:
 signals:
 
 protected:
-    void enterEvent(QEvent *);
+    void enterEvent(QEnterEvent *);
     void leaveEvent(QEvent *);
 
 private:

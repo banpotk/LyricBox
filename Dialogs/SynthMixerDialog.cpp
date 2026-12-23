@@ -5,13 +5,13 @@
 
 #include <QMenu>
 #include <QScrollBar>
+#include <QMessageBox>
+#include <QDebug>
 
-#include <bass.h>
 
 #include "Config.h"
 #include "BASSFX/FX.h"
 #include "Dialogs/SettingVuDialog.h"
-#include "Dialogs/VSTDialog.h"
 #include "Dialogs/BusDialog.h"
 #include "Dialogs/SpeakerDialog.h"
 #include "Dialogs/Equalizer31BandDialog.h"
@@ -27,16 +27,14 @@
 #include "FXDialogs/EQ31BandDialog.h"
 #include "FXDialogs/ReverbFXDialog.h"
 
-#ifndef __linux__
-#include <bass_vst.h>
-#include "Dialogs/VSTDirsDialog.h"
-#endif
+#include "FXDialogs/PluginFXDialog.h"
+#include "BASSFX/PluginFX.h"
+
 
 
 SynthMixerDialog::SynthMixerDialog(QWidget *parent, MainWindow *mainWin) : //, MainWindow *mainWin) :
     QDialog(parent),
     ui(new Ui::SynthMixerDialog),
-    signalVstActionMapper(this),
     signalBusActionMapper(this)
 {
     ui->setupUi(this);
@@ -71,7 +69,7 @@ SynthMixerDialog::SynthMixerDialog(QWidget *parent, MainWindow *mainWin) : //, M
     btnPresets.addButton(ui->btnPreset10, 10);
 
     { // Settings
-        QSettings st(Config::CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
+        QSettings st(CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
 
         // window parent, stays on top
         bool noParent = st.value("WindowNoParent", false).toBool();
@@ -157,16 +155,19 @@ SynthMixerDialog::SynthMixerDialog(QWidget *parent, MainWindow *mainWin) : //, M
         int phm = st.value("PeakHoldMs", vu->peakHoldMs()).toInt();
 
 
-        st.beginReadArray("SynthMixer");
+        const int savedCount = st.beginReadArray("SynthMixer");
+        // คอนฟิกเก่า (ก่อนถอด VSTi) มี 62 รายการ โดย Bus เริ่มที่ index 46
+        // หลังถอด VSTi แล้ว Bus เริ่มที่ 42 จึงชดเชย +4 เฉพาะ Bus ไม่ให้ค่าของแต่ละช่องเลื่อนไปช่องอื่น
+        const int busIndexOffset = savedCount > synth->HANDLE_STREAM_COUNT ? 4 : 0;
         for (InstrumentType t : chInstMap.keys())
         {
-            st.setArrayIndex(static_cast<int>(t));
+            const int ti = static_cast<int>(t);
+            st.setArrayIndex(ti + (ti >= static_cast<int>(InstrumentType::BusGroup1) ? busIndexOffset : 0));
             int dv = st.value("Device", 0).toInt();
             int  b = st.value("Bus", -1).toInt();
             int ml = st.value("Volume", 50).toInt();
             bool m = st.value("Mute", false).toBool();
             bool s = st.value("Solo", false).toBool();
-            int  v = st.value("VSTi", -1).toInt();
             int sp = st.value("Speaker", 0).toInt();
 
             InstCh * ich = chInstMap[t];
@@ -190,20 +191,13 @@ SynthMixerDialog::SynthMixerDialog(QWidget *parent, MainWindow *mainWin) : //, M
             synth->setVolume(t, ml);
             synth->setMute(t, m);
             synth->setSolo(t, s);
-            synth->setUseVSTi(t, v);
             synth->setSpeaker(t, static_cast<SpeakerType>(sp));
-
-            #ifdef __linux__
-            if (t >= InstrumentType::VSTi1 && t <= InstrumentType::VSTi4)
-                ich->setEnabled(false);
-            #endif
         }
         st.endArray();
     }
 
-    connect(&btnPresets, SIGNAL(buttonClicked(int)), this, SLOT(changeSoundfontPresets(int)));
-    connect(&signalVstActionMapper, SIGNAL(mapped(QString)), this, SLOT(addFX(QString)));
-    connect(&signalBusActionMapper, SIGNAL(mapped(int)), this, SLOT(setBusGroup(int)));
+    connect(&btnPresets, SIGNAL(idClicked(int)), this, SLOT(changeSoundfontPresets(int)));
+    connect(&signalBusActionMapper, SIGNAL(mappedInt(int)), this, SLOT(setBusGroup(int)));
 }
 
 SynthMixerDialog::~SynthMixerDialog()
@@ -216,65 +210,52 @@ SynthMixerDialog::~SynthMixerDialog()
 
     chInstMap.clear();
 
-    for (QMenu *menu : vstVendorMenus) {
-        menu->clear();
-        delete menu;
-    }
-    vstVendorMenus.clear();
-
     if (signalBFXActionMapper != nullptr)
         delete signalBFXActionMapper;
 
     delete ui;
 }
 
-#ifndef __linux__
-
-void SynthMixerDialog::setVSTVendorMenu()
-{
-    for (QMenu *menu : vstVendorMenus) {
-        menu->clear();
-        delete menu;
-    }
-    vstVendorMenus.clear();
-
-    QList<QString> vendors;
-
-    for (const VSTNamePath &vst : synth->VSTList().values()) {
-        int index = vendors.indexOf(vst.vstvendor);
-        if (index == -1) {
-            vendors.append(vst.vstvendor);
-            QMenu *menu = new QMenu(vst.vstvendor);
-            vstVendorMenus.append(menu);
-            index = vendors.count() - 1;
-        }
-        QAction *action = vstVendorMenus[index]->addAction(vst.vstName);
-        connect(action, SIGNAL(triggered()), &signalVstActionMapper, SLOT(map()));
-        signalVstActionMapper.setMapping(action, QString::number(vst.uniqueID));
-    }
-}
-
-#endif
 
 void SynthMixerDialog::setFXToSynth()
 {
-    QSettings st(Config::CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
-    st.beginReadArray("SynthMixer");
+    QSettings st(CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
+    const int savedCount = st.beginReadArray("SynthMixer");
+    // โยกย้ายคอนฟิกเก่า (62 รายการ, Bus เริ่มที่ 46) เหมือนตอนอ่านค่าเริ่มต้นใน constructor
+    const int busIndexOffset = savedCount > synth->HANDLE_STREAM_COUNT ? 4 : 0;
     for (InstrumentType t : chInstMap.keys())
     {
-        st.setArrayIndex(static_cast<int>(t));
+        const int ti = static_cast<int>(t);
+        st.setArrayIndex(ti + (ti >= static_cast<int>(InstrumentType::BusGroup1) ? busIndexOffset : 0));
 
         QList<uint> vstUid = st.value("VstUid").value<QList<uint>>();
         QList<bool> vstBypass = st.value("VstBypass").value<QList<bool>>();
         QList<QList<float>> vstParams = st.value("VstParams").value<QList<QList<float>>>();
         QList<int> vstPrograms = st.value("VstPrograms").value<QList<int>>();
         QList<QByteArray> vstChunks = st.value("VstChunks").value<QList<QByteArray>>();
+        QStringList pluginIds = st.value("PluginIds").toStringList();
 
         this->currentType = t;
 
         for (int i=0; i<vstUid.count(); i++)
         {
-            FX *fx = this->addFX(QString::number(vstUid[i]), vstBypass[i]);
+            uint uid = vstUid[i];
+            // Prefer resolving plugins by their stable id (uid may have shifted).
+            // ถ้าคอนฟิกอ้างปลั๊กอินที่เครื่องนี้ไม่มีอยู่แล้ว ให้ข้ามเอฟเฟกต์นั้นไปเลย
+            // ห้ามใช้ uid เก่าต่อ เพราะ uid อาจถูกคราปลั๊กอินอื่นไปแล้ว (โหลดผิดตัว)
+            bool pluginMissing = false;
+            if (i < pluginIds.count() && !pluginIds[i].isEmpty()) {
+                uint pu = synth->pluginUidForId(pluginIds[i]);
+                if (pu != 0)
+                    uid = pu;
+                else
+                    pluginMissing = true;
+            }
+            if (pluginMissing) {
+                qWarning() << "LyricBox: ข้ามเอฟเฟกต์ปลั๊กอินที่บันทึกไว้แต่ไม่พบในระบบ:" << pluginIds[i];
+                continue;
+            }
+            FX *fx = this->addFX(QString::number(uid), vstBypass[i]);
 
             if (fx == nullptr)
                 continue;
@@ -308,7 +289,7 @@ QMap<InstrumentType, InstCh *> *SynthMixerDialog::mixChannelMapPtr()
 
 void SynthMixerDialog::settingValues()
 {
-    QSettings st(Config::CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
+    QSettings st(CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
     st.setValue("Size", this->size());
     st.setValue("SplitterSize", QVariant::fromValue(ui->splitter->sizes()));
     st.setValue("ScrollInstrument", ui->scrollArea->horizontalScrollBar()->value());
@@ -347,21 +328,6 @@ void SynthMixerDialog::settingValues()
     st.setValue("PeakHoldMs", vu->peakHoldMs());
 
 
-    #ifndef __linux__
-    st.beginWriteArray("VSTiGroup");
-    for (int i=0; i<synth->HANDLE_VSTI_COUNT; i++)
-    {
-        st.setArrayIndex(i);
-
-        st.setValue("VstiFilePath", synth->vstiFile(i));
-        st.setValue("VstiPrograms", synth->vstiProgram(i));
-        st.setValue("VstiParams", QVariant::fromValue(synth->vstiParams(i)));
-        st.setValue("VstiChunk", synth->vstiChunk(i));
-    }
-    st.endArray();
-    #endif
-
-
     QStringList busNames;
     QStringList busFullNames;
     int start = static_cast<int>(InstrumentType::BusGroup1);
@@ -374,7 +340,8 @@ void SynthMixerDialog::settingValues()
     st.setValue("BusFullNames", busFullNames);
 
 
-    st.beginWriteArray("SynthMixer");
+    // ระบุขนาดชัด ๆ เพื่อตัด index เก่า (ยุค VSTi) ที่เกินขนาดใหม่ออกตอนบันทึก
+    st.beginWriteArray("SynthMixer", synth->HANDLE_STREAM_COUNT);
     for (InstrumentType t : chInstMap.keys())
     {
         st.setArrayIndex(static_cast<int>(t));
@@ -382,10 +349,19 @@ void SynthMixerDialog::settingValues()
         st.setValue("Mute", synth->isMute(t));
         st.setValue("Solo", synth->isSolo(t));
         st.setValue("Bus", synth->busGroup(t));
-        st.setValue("VSTi", synth->useVSTi(t));
+        st.setValue("Device", synth->device(t));
 
         QVariant v = QVariant::fromValue(synth->fxUids(t));
         st.setValue("VstUid", v);
+
+        // Persist plugin FX by their stable LV2 URI / LADSPA id, so they survive
+        // the app-side uid changing when the installed plugin set changes.
+        QStringList pluginIds;
+        for (FX *fx : synth->instrument(t).FXs) {
+            PluginFX *pf = dynamic_cast<PluginFX*>(fx);
+            pluginIds << (pf ? pf->pluginId() : QString());
+        }
+        st.setValue("PluginIds", pluginIds);
 
         QVariant bypass = QVariant::fromValue(synth->fxBypass(t));
         st.setValue("VstBypass", bypass);
@@ -487,7 +463,7 @@ void SynthMixerDialog::resetMixLevel(InstrumentType t)
     synth->setVolume(t, 50);
 }
 
-void SynthMixerDialog::showPeakVU(InstrumentType t, int bus,  int ch, int note, int velocity)
+void SynthMixerDialog::showPeakVU(InstrumentType t, int bus,  int, int, int velocity)
 {
     chInstMap[t]->peak(velocity);
     if(bus > -1) {
@@ -502,7 +478,7 @@ void SynthMixerDialog::showEvent(QShowEvent *)
             this, SLOT(showPeakVU(InstrumentType,int,int,int,int)));
 }
 
-void SynthMixerDialog::hideEvent(QHideEvent *event)
+void SynthMixerDialog::hideEvent(QHideEvent *)
 {
     disconnect(synth, SIGNAL(noteOnSended(InstrumentType,int,int,int,int)),
             this, SLOT(showPeakVU(InstrumentType,int,int,int,int)));
@@ -556,11 +532,6 @@ void SynthMixerDialog::mapChInstUI()
     chInstMap[InstrumentType::ThaiChap]     = ui->ch_41;
     chInstMap[InstrumentType::PercussionEtc] = ui->ch_42;
 
-    chInstMap[InstrumentType::VSTi1]        = ui->ch_43;
-    chInstMap[InstrumentType::VSTi2]        = ui->ch_44;
-    chInstMap[InstrumentType::VSTi3]        = ui->ch_45;
-    chInstMap[InstrumentType::VSTi4]        = ui->ch_46;
-
     chInstMap[InstrumentType::BusGroup1]    = ui->ch_47;
     chInstMap[InstrumentType::BusGroup2]    = ui->ch_48;
     chInstMap[InstrumentType::BusGroup3]    = ui->ch_49;
@@ -581,8 +552,8 @@ void SynthMixerDialog::mapChInstUI()
 
 void SynthMixerDialog::setChInstDetails()
 {
-    // 62
-    QString names[62] = { "Piano", "Organ", "Accordn", "Chmt.P", "Percsve",
+    // 58
+    QString names[58] = { "Piano", "Organ", "Accordn", "Chmt.P", "Percsve",
                         "Bass", "Nylon", "Steel", "Jazz", "Clean",
                         "Overdrv", "Distrn", "Harmncs", "Trumpet", "Brass",
                         "S.Brass", "Saxphn", "Reed", "Pipe", "Strings",
@@ -591,14 +562,12 @@ void SynthMixerDialog::setChInstDetails()
                         "LowTom", "Hihat", "Cowbell", "Crash", "Ride",
                         "Bongo", "Conga", "Timbale", "ฉิ่ง", "ฉาบ", "PercEtc",
 
-                        "VSTi 1", "VSTi 2", "VSTi 3", "VSTi 4",
-
                         "Bus 1", "Bus 2", "Bus 3", "Bus 4",
                         "Bus 5", "Bus 6", "Bus 7", "Bus 8",
                         "Bus 9", "Bus 10", "Bus 11", "Bus 12",
                         "Bus 13", "Bus 14", "Bus 15", "Bus 16" };
 
-    QString tooltips[62] = { "Piano", "Organ", "Accordion", "Chromatic Percussion",
+    QString tooltips[58] = { "Piano", "Organ", "Accordion", "Chromatic Percussion",
                              "Percussive", "Bass", "Acoustic Guitar (nylon)",
                              "Acoustic Guitar (steel)", "Electric Guitar (jazz)",
                              "Electric Guitar (clean)", "Overdriven Guitar",
@@ -612,16 +581,13 @@ void SynthMixerDialog::setChInstDetails()
                              "Timbale", "ฉิ่ง / Triangle",
                              "ฉาบ", "Percussion Etc.",
 
-                             "VST instruments 1", "VST instruments 2",
-                             "VST instruments 3", "VST instruments 4",
-
                              "Bus Group 1", "Bus Group 2", "Bus Group 3", "Bus Group 4",
                              "Bus Group 5", "Bus Group 6", "Bus Group 7", "Bus Group 8",
                              "Bus Group 9", "Bus Group 10", "Bus Group 11", "Bus Group 12",
                              "Bus Group 13", "Bus Group 14", "Bus Group 15", "Bus Group 16"};
 
     QString rc = ":/Icons/Instruments/";
-    QString imgs[62] = { "Piano.png", "Organ.png", "Accordion.png",
+    QString imgs[58] = { "Piano.png", "Organ.png", "Accordion.png",
                          "Chromatic Percussion.png", "Percussive.png",
                          "Bass.png", "Nylon.png", "Steel.png", "Jazz.png",
                          "Clean.png", "Overdriven.png", "Distortion.png",
@@ -635,8 +601,6 @@ void SynthMixerDialog::setChInstDetails()
                          "Hihat.png", "Cowbell.png", "Crash.png", "Ride.png",
                          "Bongo.png", "Conga.png", "Timbale.png", "Ching.png",
                          "Chab.png", "Percussion Etc.png",
-
-                         "vst.png", "vst.png", "vst.png", "vst.png",
 
                          "bs1.png", "bs2.png", "bs3.png", "bs4.png",
                          "bs5.png", "bs6.png", "bs7.png", "bs8.png",
@@ -676,9 +640,6 @@ void SynthMixerDialog::setChInstDetails()
 
         connect(ich, SIGNAL(fxRemoveMenuRequested(InstrumentType,int,QPoint)),
                 this, SLOT(showFXRemoveMenu(InstrumentType,int,QPoint)));
-
-        connect(ich, SIGNAL(imageDoubleClicked(InstrumentType)),
-                this, SLOT(showVSTiDialog(InstrumentType)));
     }
 }
 
@@ -710,13 +671,6 @@ void SynthMixerDialog::showChannelMenu(InstrumentType type, const QPoint &pos)
     QMenu menu(this);
 
     // VST
-    #ifndef __linux__
-    QMenu *vstMenu = menu.addMenu("VST Effects");
-
-    for (QMenu *m : vstVendorMenus) {
-        vstMenu->addMenu(m);
-    }
-    #endif
 
     // Built-in FX
     {
@@ -735,6 +689,26 @@ void SynthMixerDialog::showChannelMenu(InstrumentType type, const QPoint &pos)
             connect(act1, SIGNAL(triggered()), signalBFXActionMapper, SLOT(map()));
             signalBFXActionMapper->setMapping(act1, QString::number(i));
         }
+
+        // LADSPA / LV2 plugin effects (grouped by kind to keep the menu usable).
+        // ไม่มีปลั๊กอินชนิดนั้นติดตั้งอยู่ -> disable เมนูย่อยนั้น (โปรแกรมยังใช้ส่วนอื่นได้ปกติ)
+        QMenu *ladspaMenu = fxMenu->addMenu("LADSPA");
+        QMenu *lv2Menu    = fxMenu->addMenu("LV2");
+        const QMap<uint, MidiSynthesizer::PluginNamePath> plist = synth->pluginList();
+        for (auto it = plist.cbegin(); it != plist.cend(); ++it) {
+            const MidiSynthesizer::PluginNamePath &e = it.value();
+            QString label = e.name;
+            label.remove("[LADSPA] ").remove("[LV2] ");
+            QAction *pa = (e.isLv2 ? lv2Menu : ladspaMenu)->addAction(label);
+            connect(pa, SIGNAL(triggered()), signalBFXActionMapper, SLOT(map()));
+            signalBFXActionMapper->setMapping(pa, QString::number(e.uid));
+        }
+        ladspaMenu->menuAction()->setEnabled(synth->hasLadspaPlugins());
+        ladspaMenu->menuAction()->setToolTip(
+            tr("ไม่มีปลั๊กอิน LADSPA ติดตั้งในระบบ (/usr/lib/ladspa, /usr/lib64/ladspa)"));
+        lv2Menu->menuAction()->setEnabled(synth->hasLv2Plugins());
+        lv2Menu->menuAction()->setToolTip(
+            tr("ไม่มีปลั๊กอิน LV2 ติดตั้งในระบบ (/usr/lib/lv2, /usr/lib64/lv2)"));
     }
 
     // Bus
@@ -745,7 +719,32 @@ void SynthMixerDialog::showChannelMenu(InstrumentType type, const QPoint &pos)
         createBusActions(type, busMenu);
     }
 
-    connect(signalBFXActionMapper, SIGNAL(mapped(QString)), this, SLOT(addFX(QString)));
+    // Output device: a bus, or a source that goes straight to the master (not
+    // through a bus, which carries its own device), can pick an output device.
+    {
+        bool isBus = static_cast<int>(type) >= synth->HANDLE_BUS_START;
+        bool directSource = static_cast<int>(type) < synth->HANDLE_BUS_START
+                            && synth->busGroup(type) == -1;
+        if (isBus || directSource) {
+            const QStringList devs = synth->audioDevices();   // [0]=default, 1..=sinks
+            if (devs.size() > 1) {
+                menu.addSeparator();
+                QMenu *devMenu = menu.addMenu(tr("Output Device"));
+                const int curDev = synth->device(type);
+                for (int d = 0; d < devs.size(); d++) {
+                    QString label = (d == 0) ? tr("Default (primary)") : devs.at(d);
+                    QAction *a = devMenu->addAction(label);
+                    a->setCheckable(true);
+                    a->setChecked(curDev == d);
+                    connect(a, &QAction::triggered, this, [this, type, d]() {
+                        synth->setDevice(type, d);
+                    });
+                }
+            }
+        }
+    }
+
+    connect(signalBFXActionMapper, SIGNAL(mappedString(QString)), this, SLOT(addFX(QString)));
 
     menu.exec(chInstMap[type]->mapToGlobal(pos));
 }
@@ -758,7 +757,6 @@ void SynthMixerDialog::setBusGroup(int group)
 FX* SynthMixerDialog::addFX(const QString &uidStr, bool bypass)
 {
     uint uid = uidStr.toUInt();
-    VSTNamePath vst = synth->VSTList()[uid];
     Instrument inst = synth->instrument(currentType);
 
     FX *fx = synth->addFX(currentType, uid);
@@ -773,7 +771,7 @@ FX* SynthMixerDialog::addFX(const QString &uidStr, bool bypass)
     if (uid < BUILTIN_FX_COUNT)
         name = BUILTIN_FX_NAMES[uid];
     else
-        name = vst.vstName;
+        name = synth->pluginList().value(uid).name;
 
     chInstMap[currentType]->addFXLabel(name, inst.FXs.count(), bypass);
 
@@ -794,24 +792,17 @@ void SynthMixerDialog::showFxDialog(InstrumentType type, int fxIndex)
         if (!synth->isOpened())
             return;
 
-        #ifndef __linux__
-        if (fx->fxHandle() != 0)
-        {
-            VSTDialog *dlg = new VSTDialog(this, fx->fxHandle(), chInstMap[type]->fullInstrumentName());
-
-            if (!dlg->isCanOpen())
-            {
-                delete dlg;
-                return;
-            }
-
-            dlg->setAttribute(Qt::WA_DeleteOnClose);
-            dlg->show();
-        }
-        #endif
+    }
+    else if (fx->fxType() == FXType::Plugin)
+    {
+        PluginFXDialog *dlg = new PluginFXDialog(this, dynamic_cast<PluginFX*>(fx));
+        dlg->setWindowTitle(dlg->windowTitle() + "  [" + chInstMap[type]->fullInstrumentName() + "]");
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->show();
+        return;
     }
     else
-    {   
+    {
         QDialog *d = nullptr;
 
         switch (fx->fxType()) {
@@ -839,6 +830,8 @@ void SynthMixerDialog::showFxDialog(InstrumentType type, int fxIndex)
         case FXType::Reverb:
             d = new ReverbFXDialog(this, dynamic_cast<ReverbFX*>(fx));
             break;
+        default:
+            break;   // Plugin/VST/Chorus2/Reverb2 handled before this switch
         }
 
         if (d != nullptr)
@@ -865,32 +858,6 @@ void SynthMixerDialog::showFXRemoveMenu(InstrumentType type, int fxIndex, const 
     menu.exec(chInstMap[type]->mapToGlobal(pos));
 }
 
-void SynthMixerDialog::showVSTiDialog(InstrumentType vstiIndexType)
-{
-    int index = static_cast<int>(vstiIndexType) - synth->HANDLE_VSTI_START;
-
-    if (index < 0 || index > 3)
-        return;
-
-    #ifdef __linux__
-    return;
-    #else
-    DWORD vsti = synth->vstiHandle(index);
-    if (vsti == 0)
-        return;
-
-    VSTDialog *dlg = new VSTDialog(this, vsti, chInstMap[vstiIndexType]->fullInstrumentName());
-    if (!dlg->isCanOpen())
-    {
-        delete dlg;
-        return;
-    }
-
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->show();
-    #endif
-}
-
 void SynthMixerDialog::removeFX()
 {
     if (synth->removeFX(currentType, currentFxIndexToRemove))
@@ -909,9 +876,6 @@ void SynthMixerDialog::on_btnMenu_clicked()
 
     QAction busAct(QIcon(":Icons/list-ol.png"), tr("บัสกรุ๊ป..."), this);
     QAction spkAct(QIcon(":Icons/speaker.png"), tr("แยกลำโพง..."), this);
-    #ifndef __linux__
-    QAction vstAct(QIcon(":Icons/list-alt.png"), tr("VST && VSTi..."), this);
-    #endif
     QAction vuAct(QIcon(":Icons/bar-chart.png"), tr("ตั้งค่า LED Meter..."), this);
     QAction eqAct(eqOn ? onIcon : offIcon, tr("อีควอไลเซอร์..."), this);
     QAction chrAct(chrOn ? onIcon : offIcon, tr("เอฟเฟ็กต์เสียงประสาน..."), this);
@@ -931,9 +895,6 @@ void SynthMixerDialog::on_btnMenu_clicked()
 
     connect(&busAct, SIGNAL(triggered()), this, SLOT(showBusDlg()));
     connect(&spkAct, SIGNAL(triggered()), this, SLOT(showSpeakersDlg()));
-    #ifndef __linux__
-    connect(&vstAct, SIGNAL(triggered()), this, SLOT(showVSTDirsDlg()));
-    #endif
     connect(&vuAct, SIGNAL(triggered()), this, SLOT(showVuDlg()));
     connect(&eqAct, SIGNAL(triggered()), this, SLOT(showEqDialog()));
     connect(&chrAct, SIGNAL(triggered()), this, SLOT(showChorusDialog()));
@@ -946,9 +907,6 @@ void SynthMixerDialog::on_btnMenu_clicked()
     menu.setFixedWidth(230);
     menu.addAction(&busAct);
     menu.addAction(&spkAct);
-    #ifndef __linux__
-    menu.addAction(&vstAct);
-    #endif
     menu.addAction(&vuAct);
     menu.addSeparator();
     menu.addAction(&eqAct);
@@ -981,17 +939,6 @@ void SynthMixerDialog::showSpeakersDlg()
     dlg.exec();
 }
 
-void SynthMixerDialog::showVSTDirsDlg()
-{
-    #ifndef __linux__
-    VSTDirsDialog dlg(this, mainWin);
-    dlg.setModal(true);
-    dlg.adjustSize();
-    dlg.setMinimumSize(dlg.size());
-    dlg.exec();
-    #endif
-}
-
 void SynthMixerDialog::showVuDlg()
 {
     QList<LEDVu*> vus;
@@ -1004,7 +951,7 @@ void SynthMixerDialog::showVuDlg()
     vdlg.setModal(true);
     vdlg.adjustSize();
     vdlg.setFixedSize(vdlg.size());
-    vdlg.setWindowTitle(vdlg.windowTitle() + " (Handy Synth Mixer)");
+    vdlg.setWindowTitle(vdlg.windowTitle() + " (LyricBox Synth Mixer)");
     vdlg.exec();
 }
 

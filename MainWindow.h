@@ -7,12 +7,8 @@
 #include <QLocale>
 #include <QSettings>
 #include <QTranslator>
+#include <QFont>
 
-#ifdef _WIN32
-#include <QWinTaskbarButton>
-#include <QWinTaskbarProgress>
-#include <winsparkle.h>
-#endif
 
 #include <Background.h>
 #include <LyricsWidget.h>
@@ -27,12 +23,11 @@
 #include "Dialogs/SecondMonitorDialog.h"
 
 
-class MedleyLoader;
-
-
 namespace Ui {
 class MainWindow;
 }
+
+class MedleyLoader;
 
 class MainWindow : public QMainWindow
 {
@@ -48,6 +43,9 @@ public:
     LyricsWidget* lyricsWidget() { return lyrWidget; }
     LyricsWidget* secondLyrics() { return secondLyr; }
     SecondMonitorDialog* secondMonitorDlg() { return secondMonitor; }
+
+    // Apply the configured lyrics font to the song info panel.
+    void setSongDetailFont(const QFont &f);
 
     bool removeFromPlaylist() { return remove_playlist; }
     bool autoPlayNext() { return auto_playnext; }
@@ -79,12 +77,9 @@ protected:
     void closeEvent(QCloseEvent *event);
     void keyPressEvent(QKeyEvent *event);
     void keyReleaseEvent(QKeyEvent *event);
+    void changeEvent(QEvent *event);
 
 private:
-    void loadNextMedley(Song *song);
-    void addToPlaylist(Song *song);
-    void removeFromPlaylist(int index);
-    void swapInPlaylist(int index, int toIndex);
     static void updateShutdownRequest();
 
 private slots:
@@ -95,6 +90,7 @@ private slots:
     void onChMixMouseLeaved();
     void onChMixLockChanged(bool lock);
     void hideUIFrame();
+    void onDbUpdateFinished();
 
     void showCurrentTime();
     void setFrameSearch(Song* s);
@@ -107,17 +103,21 @@ private slots:
     void showMapMidiChannelDialog();
     void minimizeWindow();
     void showMapSFDialog();
+    void showHotkeysDialog();
+    void loadNextMedley(Song *song);
+    void switchMedleyLyrics();
+    void switchMedleyLyrics2();
+    void onNextMedleyStarted();
+    void onNextMedleyAfterStarted();
     void showSecondMonitor();
     void showFullScreenOrNormal();
     void setThaiLang();
     void setEngLang();
-    void showCheckUpdateDialog();
     void showAboutDialog();
     void showAboutQtDialog();
 
     void showBusGroupDialog();
     void showSpeakerDialog();
-    void showVSTDirDialog();
 
     void onPositiomTimerTimeOut();
     void onLyricsTimerTimeOut();
@@ -132,10 +132,6 @@ private slots:
     void on_btnPlay_clicked();
     void onSliderVolumeValueChanged(int value);
 
-    void switchMedleyLyrics();
-    void switchMedleyLyrics2();
-    void onNextMedleyStarted();
-    void onNextMedleyAfterStarted();
     void onPlayerThreadFinished();
 
     void onDbUpdateChanged(int v);
@@ -151,6 +147,8 @@ private slots:
     void loadPlaylist();
 
 private:
+    void hideOverlay(QWidget *panel);
+
     Ui::MainWindow *ui;
     QSettings *settings;
     SongDatabase *db;
@@ -164,12 +162,9 @@ private:
     bool playAfterSeek = false;
     bool searchBoxChangeBpm = false;
 
-    bool nextMedleyRequested = false;
-
-    MedleyLoader *medleyLoader = nullptr;
-
     Background *bgWidget = nullptr;
     LyricsWidget *lyrWidget, *secondLyr = nullptr;
+    MedleyLoader *medleyLoader = nullptr;
     Detail *updateDetail;
 
 //    int bgType = 0;
@@ -187,9 +182,6 @@ private:
     // Synth Mixer
     SynthMixerDialog *synthMix;
 
-    #ifdef _WIN32
-    QWinTaskbarButton *taskbarButton;
-    #endif
 
     bool firstShow = true;
 

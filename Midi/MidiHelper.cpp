@@ -51,8 +51,6 @@ int MidiHelper::getNumberBeatInBar(int numerator, int denominator)
 QList<SignatureBeat> MidiHelper::calculateBeats(MidiFile *midi)
 {
     QList<SignatureBeat> beats;
-    uint32_t t = midi->events().back()->tick();
-    ushort bCount = midi->beatFromTick(t);
 
     for (MidiEvent *evt : midi->timeSignatureEvents())
     {
@@ -506,39 +504,10 @@ InstrumentType MidiHelper::getInstrumentType(int instNumber)
 
 DWORD MidiHelper::getSpeakerFlag(SpeakerType speaker)
 {
-    switch (speaker)
-    {
-    case SpeakerType::Default:
-        return 0;
-
-    case SpeakerType::FrontStereo:
-        return BASS_SPEAKER_FRONT;
-    case SpeakerType::FrontLeft:
-        return BASS_SPEAKER_FRONTLEFT;
-    case SpeakerType::FrontRight:
-        return BASS_SPEAKER_FRONTRIGHT;
-
-    case SpeakerType::RearStereo:
-        return BASS_SPEAKER_REAR;
-    case SpeakerType::RearLeft:
-        return BASS_SPEAKER_REARLEFT;
-    case SpeakerType::RearRight:
-        return BASS_SPEAKER_REARRIGHT;
-
-    case SpeakerType::CenterStereo:
-        return BASS_SPEAKER_CENLFE;
-    case SpeakerType::CenterMono:
-        return BASS_SPEAKER_CENTER;
-    case SpeakerType::SubwooferMono:
-        return BASS_SPEAKER_LFE;
-
-    case SpeakerType::SideStereo:
-        return BASS_SPEAKER_REAR2;
-    case SpeakerType::SideLeft:
-        return BASS_SPEAKER_REAR2LEFT;
-    case SpeakerType::SideRight:
-        return BASS_SPEAKER_REAR2RIGHT;
-    }
+    // BASS speaker flags are unused on Linux (FluidSynthEngine does its own
+    // stereo routing via setSpeaker). Return the neutral/default flag.
+    (void)speaker;
+    return 0;
 }
 
 bool MidiHelper::isStereoSpeaker(SpeakerType speaker)

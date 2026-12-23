@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <QVariantAnimation>
 
+class Background;
+
 enum class LinePosition {
     Center,
     Left,
@@ -20,15 +22,14 @@ public:
     void reset();
     void setLyrics(const QString &lyr, const QVector<long> &curs);
     void setLyricsTemp(const QString &lyr, const QVector<long> &curs);
+    void switchToLyricsTemp();
     void setPositionCursor(int tick);
     void setSeekPositionCursor(int tick);
-    void switchToLyricsTemp();
 
     QString lyrData() { return lyrics.join("\r\n"); }
-    QVector<long> curData() { return cursors; }
-
     QString lyrTempData() { return lyricsTemp.join("\r\n"); }
     QVector<long> curTempData() { return cursorsTemp; }
+    QVector<long> curData() { return cursors; }
 
     QFont   textFont()          { return font(); }
     QColor  textColor()         { return tColor; }
@@ -71,6 +72,11 @@ public:
     void setLine1Y(int y);
     void setLine2Y(int y);
 
+    // Background painted under the lyrics on every paint (see paintEvent).
+    // Set automatically when the parent is a Background; the second-monitor
+    // dialog sets it explicitly because there the lyrics are a sibling.
+    void setBackgroundWidget(Background *bg);
+
     QString textLine1() { return tLine1; }
     QString textLine2() { return tLine2; }
     void setTextLine1(const QString &text, bool andUpdate = true);
@@ -85,6 +91,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event);
+    void showEvent(QShowEvent *event);
     void paintEvent(QPaintEvent *event);
 
 private slots:
@@ -92,6 +99,7 @@ private slots:
 
 private:
     QVariantAnimation *animation;
+    Background *bgWidget = nullptr;
 
     QString tLine1, tLine2;
     QPixmap pixLine1, pixLine2;
@@ -134,6 +142,12 @@ private:
     QPoint getLine1Point();
     QPoint getLine2Point();
 
+    // ขยาย pixmap ให้มีความละเอียดเท่าจอจริง (devicePixelRatio) แล้วคืนค่า dpr ให้ caller สเกล painter
+    // กันขอบตัวอักษรเป็นหยักเมื่อแสดงผลบนจอสเกลเศษส่วน (วาดที่ 1x แล้วถูกขยาย)
+    void setupHiDpiPixmap(QPixmap *pix) const;
+    // สเกลจอเปลี่ยน (ย้ายจอ/ปรับสเกล) แล้ว pixmap เดิมความละเอียดไม่ตรงปัจจุบัน -> วาดใหม่ให้อัตโนมัติ
+    void regeneratePixmapsIfScaleChanged();
+    bool mScreenChangedConnected = false;
     void drawTextToPixmap(QPixmap *pix, const QString &text);
     void drawCursorTextToPixmap(QPixmap *pix, const QString &text);
 };

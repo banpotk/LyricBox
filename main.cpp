@@ -1,33 +1,27 @@
 #include "MainWindow.h"
 
 #include <QApplication>
+#include <QFile>
 #include <QSplashScreen>
 #include <QDirIterator>
 #include <QMetaType>
 #include <QStyleFactory>
+#include <QStyleHints>
 
-#include "BASSFX/VSTFX.h"
 #include "version.h"
 #include "Config.h"
 #include "Utils.h"
 
-#ifdef __linux__
 #include <QFontDatabase>
-#endif
 
 void registerMetaType();
 
 void checkDatabase(QSplashScreen *splash, SongDatabase *db);
 void loadSoundfonts(QSplashScreen *splash, MidiSynthesizer *synth);
 
-#ifndef __linux__
-void loadVSTi(QSplashScreen *splash, MidiSynthesizer *synth);
-void makeVSTList(QSplashScreen *splash, MidiSynthesizer *synth);
-#endif
-
 int main(int argc, char *argv[])
 {
-    QApplication a(argc, argv);
+    QApplication a(argc, argv); 
 
     QCoreApplication::setApplicationName(VER_PRODUCTNAME_STR);
     QCoreApplication::setApplicationVersion(VER_FILEVERSION_STR);
@@ -44,9 +38,20 @@ int main(int argc, char *argv[])
     splash->showMessage("กำลังเริ่มโปรแกรม...", Qt::AlignBottom|Qt::AlignRight);
     qApp->processEvents();
 
-    { // Config Dir
-        Config::initConfigDataPath();
+    { // One-time migration: move the pre-rename data dir to the new name.
+        if (QDir(QDir::homePath() + "/.HandyKaraoke").exists() &&
+            !QDir(ALL_DATA_DIR_PATH).exists())
+        {
+            QDir::home().rename(".HandyKaraoke", ".LyricBox");
+        }
 
+        // Rename the old settings file so existing preferences are kept.
+        QString oldConf = CONFIG_DIR_PATH + "/HandyKaraoke.conf";
+        if (QFile::exists(oldConf) && !QFile::exists(CONFIG_APP_FILE_PATH))
+            QFile::rename(oldConf, CONFIG_APP_FILE_PATH);
+    }
+
+    { // Config Dir
         QDir dir(TEMP_DIR_PATH);
         if (!dir.exists())
             dir.mkpath(TEMP_DIR_PATH);
@@ -55,31 +60,53 @@ int main(int argc, char *argv[])
         if (!dir.exists())
             dir.mkpath(ALL_DATA_DIR_PATH);
 
-        dir.setPath(Config::CONFIG_DIR_PATH);
+        dir.setPath(CONFIG_DIR_PATH);
         if (!dir.exists())
-            dir.mkpath(Config::CONFIG_DIR_PATH);
+            dir.mkpath(CONFIG_DIR_PATH);
     }
 
     { // set style
-        QSettings *s = new QSettings("Style.ini", QSettings::IniFormat);
+        // ค่า Theme/Fusion เก็บใน LyricBox.conf เหมือนค่าตั้งค่าอื่น ๆ
+        // (เดิมเก็บใน Style.ini สัมพัทธ์กับโฟลเดอร์ปัจจุบัน ทำให้ค่าหาย/ไม่ถูกอ่านเมื่อเปิดจากโฟลเดอร์อื่น)
+        QSettings conf(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
 
-        #ifdef __linux__
-        bool useFusion = s->value("Fusion", true).toBool();
-        #else
-        bool useFusion = s->value("Fusion", false).toBool();
-        #endif
+        // โยกย้ายค่าจาก Style.ini แบบเดิม (ถ้ายังไม่มีใน LyricBox.conf) มาเก็บไว้ครั้งเดียว
+        if (!conf.contains("Theme") && !conf.contains("Fusion")) {
+            QSettings legacy("Style.ini", QSettings::IniFormat);
+            if (legacy.contains("Theme"))
+                conf.setValue("Theme", legacy.value("Theme"));
+            if (legacy.contains("Fusion"))
+                conf.setValue("Fusion", legacy.value("Fusion"));
+            conf.sync();
+        }
 
-        delete s;
+        const bool useFusion = conf.value("Fusion", true).toBool();
 
-        if (useFusion)
+        // Theme: "System" (default) follows the OS light/dark preference,
+        // "Light"/"Dark" force a fixed theme. Palette theming needs Fusion.
+        const QString themePref = conf.value("Theme", "System").toString();
+
+        // ค่า Light/Dark ที่ผู้ใช้เลือกชัด ๆ ต้องบังคับใช้ Fusion เพื่อให้พาเลตต์มีผลตามที่เลือก
+        if (useFusion || themePref == "Light" || themePref == "Dark") {
             a.setStyle(QStyleFactory::create("Fusion"));
+
+            Utils::applyTheme(themePref);
+
+            // Follow live OS theme changes whenever the user is tracking the
+            // system. Re-read the pref so switching to "System" at runtime
+            // (via Settings) also starts following without a restart.
+            QObject::connect(a.styleHints(), &QStyleHints::colorSchemeChanged, &a,
+                             [](Qt::ColorScheme) {
+                QSettings conf(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+                if (conf.value("Theme", "System").toString() == "System")
+                    Utils::applyTheme("System");
+            });
+        }
     }
 
 
     // Add font for linux
-    #ifdef __linux__
     QFontDatabase::addApplicationFont(":/Fonts/THSarabunNew/THSarabunNew Bold.ttf");
-    #endif
     //----------------------------------
 
     MainWindow w;
@@ -88,11 +115,9 @@ int main(int argc, char *argv[])
     checkDatabase(splash, w.database());
     loadSoundfonts(splash, w.midiPlayer()->midiSynthesizer());
 
-    #ifndef __linux__
-    loadVSTi(splash, w.midiPlayer()->midiSynthesizer());
-    makeVSTList(splash, w.midiPlayer()->midiSynthesizer());
-    w.synthMixerDialog()->setVSTVendorMenu();
-    #endif
+    splash->showMessage("Scanning LADSPA / LV2 plugins ...", Qt::AlignBottom|Qt::AlignRight);
+    qApp->processEvents();
+    w.midiPlayer()->midiSynthesizer()->scanPlugins();
     w.synthMixerDialog()->setFXToSynth();
 
     w.show();
@@ -107,25 +132,24 @@ int main(int argc, char *argv[])
 
 void registerMetaType()
 {
-    qRegisterMetaType<MidiEvent>("MidiEvent");
     qRegisterMetaType<InstrumentType>("InstrumentType");
 
     //<QList<int>>("QList<int>");
-    qRegisterMetaTypeStreamOperators<QList<int>>("QList<int>");
+    qRegisterMetaType<QList<int>>("QList<int>");
 
     //qRegisterMetaType<QList<uint>>("QList<uint>");
-    qRegisterMetaTypeStreamOperators<QList<uint>>("QList<uint>");
+    qRegisterMetaType<QList<uint>>("QList<uint>");
 
     //qRegisterMetaType<QList<float>>("QList<float>");
-    qRegisterMetaTypeStreamOperators<QList<float>>("QList<float>");
+    qRegisterMetaType<QList<float>>("QList<float>");
 
     //qRegisterMetaType<QList<bool>>("QList<bool>");
-    qRegisterMetaTypeStreamOperators<QList<bool>>("QList<bool>");
+    qRegisterMetaType<QList<bool>>("QList<bool>");
 
     //qRegisterMetaType<QList<QList<float>>>("QList<QList<float>>");
-    qRegisterMetaTypeStreamOperators<QList<QList<float>>>("QList<QList<float>>");
+    qRegisterMetaType<QList<QList<float>>>("QList<QList<float>>");
 
-    qRegisterMetaTypeStreamOperators<QList<QByteArray>>("QList<QByteArray>>");
+    qRegisterMetaType<QList<QByteArray>>("QList<QByteArray>>");
 }
 
 void checkDatabase(QSplashScreen *splash, SongDatabase *db)
@@ -141,7 +165,7 @@ void checkDatabase(QSplashScreen *splash, SongDatabase *db)
 
 void loadSoundfonts(QSplashScreen *splash, MidiSynthesizer *synth)
 {
-    QSettings settings(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    QSettings settings(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
 
     synth->setLoadAllSoundfont(settings.value("SynthSoundfontsLoadAll", false).toBool());
 
@@ -182,77 +206,3 @@ void loadSoundfonts(QSplashScreen *splash, MidiSynthesizer *synth)
     }
 }
 
-#ifndef __linux__
-
-void loadVSTi(QSplashScreen *splash, MidiSynthesizer *synth)
-{
-    QSettings st(Config::CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
-
-    st.beginReadArray("VSTiGroup");
-
-    for (int i=0; i<4; i++)
-    {
-        st.setArrayIndex(i);
-
-        QString      filePath   = st.value("VstiFilePath", "").toString();
-        int          program    = st.value("VstiPrograms", 0).toInt();
-        QList<float> params     = st.value("VstiParams").value<QList<float>>();
-        QByteArray   chunk      = st.value("VstiChunk", QByteArray()).toByteArray();
-
-        if (filePath == "")
-            continue;
-
-        splash->showMessage("กำลังโหลด : " + QFileInfo(filePath).fileName(), Qt::AlignBottom|Qt::AlignRight);
-        qApp->processEvents();
-
-        DWORD vsti = synth->setVSTiFile(i, filePath);
-
-        if (vsti != 0)
-        {
-            if (chunk.length() > 0)
-                BASS_VST_SetChunk(vsti, false, chunk.constData(), chunk.length());
-
-            BASS_VST_SetProgram(vsti, program);
-            FX::setVSTParams(vsti, params);
-        }
-    }
-
-    st.endArray();
-}
-
-void makeVSTList(QSplashScreen *splash, MidiSynthesizer *synth)
-{
-    QSettings st(Config::CONFIG_SYNTH_FILE_PATH, QSettings::IniFormat);
-    QStringList dirs = st.value("VSTDirs", QStringList()).toStringList();
-
-    QStringList vstDirs;
-    vstDirs << QDir::currentPath() + "/VST";
-    vstDirs += dirs;
-
-    QMap<uint, VSTNamePath> vstList;
-
-    for (const QString &dir : vstDirs)
-    {
-        QDirIterator it(dir, QStringList() << "*.DLL" << "*.dll",
-                        QDir::Files|QDir::NoSymLinks, QDirIterator::Subdirectories);
-
-        while(it.hasNext()) {
-
-            it.next();
-
-            splash->showMessage("กำลังตรวจสอบ : " + it.fileName(), Qt::AlignBottom|Qt::AlignRight);
-            qApp->processEvents();
-
-            VSTNamePath info;
-
-            if (!Utils::vstInfo(it.filePath(), &info))
-                continue;
-
-            vstList[info.uniqueID] = info;
-        }
-    }
-
-    synth->setVSTList(vstList);
-}
-
-#endif

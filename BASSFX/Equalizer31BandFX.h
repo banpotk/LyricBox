@@ -5,6 +5,8 @@
 
 #include <map>
 
+#include "Midi/Biquad.h"
+
 enum class EQFrequency31Range
 {
     Frequency20Hz,      Frequency25Hz,      Frequency31d5Hz,
@@ -44,6 +46,15 @@ public:
     void setStreamHandle(DWORD stream);
     void setBypass(bool b);
     void reset();
+
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+private:
+    static const int LX_BANDS = 31;
+    BiquadStereo mBands[LX_BANDS];
+    float  mApplied[LX_BANDS] = {0};
+    double mSr = 44100.0;
+    void applyLinuxParams();
 };
 
 #endif // EQUALIZER31BANDFX_H

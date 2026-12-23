@@ -97,7 +97,7 @@ void FaderSlider::mouseDoubleClickEvent(QMouseEvent *event)
 void FaderSlider::wheelEvent(QWheelEvent *event)
 {
     int lv = sLv;
-    if (event->delta() > 0) { // up
+    if (event->angleDelta().y() > 0) { // up
         lv += sChangStep;
     }
     else {
@@ -130,7 +130,7 @@ void FaderSlider::mousePressEvent(QMouseEvent *event)
 
     int abslv = abs(sMaxLv-sMinLv);
 
-    int lv = abslv - (abslv * event->y() / height());
+    int lv = abslv - (abslv * static_cast<int>(event->position().y()) / height());
     lv = lv + sMinLv;
 
     if (lv > sMaxLv)
@@ -154,7 +154,7 @@ void FaderSlider::mouseMoveEvent(QMouseEvent *event)
 
     int abslv = abs(sMaxLv-sMinLv);
 
-    int lv = abslv - (abslv * event->y() / height());
+    int lv = abslv - (abslv * static_cast<int>(event->position().y()) / height());
     lv = lv + sMinLv;
 
     if (lv > sMaxLv)
@@ -171,20 +171,16 @@ void FaderSlider::mouseMoveEvent(QMouseEvent *event)
     emit userLevelChanged(QString::number(level()));
 }
 
-void FaderSlider::resizeEvent(QResizeEvent *event)
+void FaderSlider::resizeEvent(QResizeEvent *)
 {
     moveHandle();
 }
 
-void FaderSlider::paintEvent(QPaintEvent *event)
+void FaderSlider::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
 
-    #ifdef _WIN32
-    p.setPen(QPen(palette().color(QPalette::Shadow), 3));
-    #else
     p.setPen(QPen(palette().color(QPalette::Mid), 3));
-    #endif
 
     int x = width() / 2;
     p.drawLine(QPointF(x, 0), QPointF(x, height()));

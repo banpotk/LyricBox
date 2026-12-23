@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>330</width>
-    <height>280</height>
+    <height>318</height>
    </rect>
   </property>
   <property name="minimumSize">
@@ -67,7 +67,7 @@
       </font>
      </property>
      <property name="text">
-      <string>Handy Karaoke</string>
+      <string>LyricBox</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignCenter</set>
@@ -88,6 +88,26 @@
     <widget class="QLabel" name="lbQtVer">
      <property name="text">
       <string>Using Qt version 5.6.2</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbOSinfo">
+     <property name="text">
+      <string>Linux</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbCPUinfo">
+     <property name="text">
+      <string>x86</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignCenter</set>
@@ -153,7 +173,7 @@
    <item>
     <widget class="QLabel" name="label_7">
      <property name="text">
-      <string>https://github.com/pie62/HandyKaraoke</string>
+      <string>https://git.itcountrythai.com/itcountry/LyricBox</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignCenter</set>

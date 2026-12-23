@@ -64,7 +64,7 @@ void SwitchButton::setOffText(const QString &ot)
     update();
 }
 
-void SwitchButton::enterEvent(QEvent *event)
+void SwitchButton::enterEvent(QEnterEvent *event)
 {
     setCursor(Qt::PointingHandCursor);
     QWidget::enterEvent(event);
@@ -84,7 +84,7 @@ void SwitchButton::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
-void SwitchButton::paintEvent(QPaintEvent *event)
+void SwitchButton::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -97,7 +97,7 @@ void SwitchButton::paintEvent(QPaintEvent *event)
         p.setBrush(palette().color(QPalette::Highlight));
         p.drawRoundedRect(rect(), height()/2.0, height()/2.0);
 
-        qreal tx = (width() - height() + 4 - fontMetrics().width(_onText)) / 2.0;
+        qreal tx = (width() - height() + 4 - fontMetrics().horizontalAdvance(_onText)) / 2.0;
         qreal ty = (height() + font().pointSize()) / 2.0;
 
         p.setPen(QPen(palette().color(QPalette::Light), 1));
@@ -109,7 +109,7 @@ void SwitchButton::paintEvent(QPaintEvent *event)
         p.drawRoundedRect(rect(), height()/2.0, height()/2.0);
 
         //qreal tx = (width() - height() - 2 + fontMetrics().width(_offText)) / 2.0;
-        qreal tx = (width() + height() - 4 - fontMetrics().width(_offText)) / 2.0;
+        qreal tx = (width() + height() - 4 - fontMetrics().horizontalAdvance(_offText)) / 2.0;
         qreal ty = (height() + font().pointSize()) / 2.0;
 
         p.setPen(QPen(palette().color(QPalette::Mid), 1));

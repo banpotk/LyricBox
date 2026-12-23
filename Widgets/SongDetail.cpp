@@ -7,34 +7,40 @@ SongDetail::SongDetail(QWidget *parent) :
 {
     ui->setupUi(this);
 
-    #ifdef __linux__
-    {  // UI Font in linux
-        QString fontName = "TH Sarabun New Bold";
-        QFont f = ui->label->font();
-        f.setBold(true);
-        f.setFamily(fontName);
-        f.setPointSize(13);
-
-        ui->label->setFont(f);
-        ui->label_2->setFont(f);
-        ui->label_3->setFont(f);
-        ui->label_4->setFont(f);
-        ui->label_5->setFont(f);
-        ui->label_6->setFont(f);
-
-        ui->lbArtist->setFont(f);
-        ui->lbBpm->setFont(f);
-        ui->lbId->setFont(f);
-        ui->lbKey->setFont(f);
-        ui->lbName->setFont(f);
-        ui->lbType->setFont(f);
-    }
-    #endif
+    // Base font for the song info labels. The size stays fixed here; only the
+    // family/style is swapped by setTextFont() to match the lyrics font
+    // configured in Settings.
+    textFont = ui->label->font();
+    textFont.setBold(true);
+    textFont.setFamily("TH Sarabun New Bold");
+    textFont.setPointSize(13);
+    applyFont();
 }
 
 SongDetail::~SongDetail()
 {
     delete ui;
+}
+
+void SongDetail::applyFont()
+{
+    const QList<QLabel *> labels = {
+        ui->label, ui->label_2, ui->label_3, ui->label_4, ui->label_5, ui->label_6,
+        ui->lbId, ui->lbName, ui->lbArtist, ui->lbKey, ui->lbBpm, ui->lbType
+    };
+
+    for (QLabel *l : labels)
+        l->setFont(textFont);
+}
+
+void SongDetail::setTextFont(const QFont &f)
+{
+    textFont.setFamily(f.family());
+    textFont.setWeight(f.weight());
+    textFont.setItalic(f.italic());
+    textFont.setUnderline(f.underline());
+    textFont.setStrikeOut(f.strikeOut());
+    applyFont();
 }
 
 void SongDetail::setDetail(Song *song)

@@ -29,17 +29,28 @@ private slots:
     void onSpinPlaylistValueChanged(int i);
     void onRadioBgColorToggled(bool checked);
     void onRadioBgImgToggled(bool checked);
+    void onRadioBgTransparentToggled(bool checked);
+    void onSliderBgTransparencyValueChanged(int value);
+    void on_cbTheme_currentIndexChanged(int index);
     void on_btnBgColor_clicked();
     void on_btnBgImg_clicked();
-    void on_chbAutoCheckUpdate_toggled(bool checked);
-    void onSpinUpdateValueChanged(int value);
 
 
     // Database tab
     void on_btnNCNPath_clicked();
     void on_btnHNKPath_clicked();
+    void on_btnEMKPath_clicked();
+    void on_btnSMDPath_clicked();
+    void on_btnMKKPath_clicked();
     void on_btnKARPath_clicked();
     void on_btnUpdateSongs_clicked();
+    void on_btnUpdateNCN_clicked();
+    void on_btnUpdateHNK_clicked();
+    void on_btnUpdateEMK_clicked();
+    void on_btnUpdateSMD_clicked();
+    void on_btnUpdateMKK_clicked();
+    void on_btnUpdateKAR_clicked();
+    void on_btnClearSongList_clicked();
     void on_upDbUpdateFinished();
 
 
@@ -60,6 +71,7 @@ private slots:
     void onChbFloatPointToggled(bool checked);
     void onChbUseFXToggled(bool checked);
     void onSliderBufferValueChanged(int value);
+    void onSpinBufferValueChanged(int value);
 
 
 
@@ -103,10 +115,16 @@ private slots:
     void on_btnClose_clicked();
 
 private:
+    void setBackgroundControls(bool colorEnabled, bool imageEnabled, bool transparencyEnabled);
+    // เริ่มอัปเดตฐานข้อมูล: onlyType ว่าง = ทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้น (NCN/HNK/EMK/SMD/MKK/KAR)
+    void startSongUpdate(const QString &onlyType);
+
     Ui::SettingsDialog *ui;
     MainWindow *mainWin;
     QSettings *settings;
     SongDatabase *db;
+    QPushButton *mUpdatingBtn = nullptr;   // ปุ่มอัปเดตที่กำลังทำงานอยู่ (ข้อความ "กำลังปรับปรุง")
+    bool mUpdateRan = false;               // รอบอัปเดตนี้เริ่มจากไดอะล็อกนี้ (ใช้ตัดสินว่าจะขึ้นข้อความเสร็จสิ้นหรือไม่)
 
     QList<int> instMap, drumMap;
 };

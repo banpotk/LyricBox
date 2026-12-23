@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QLabel>
+#include <QEnterEvent>
 #include "LEDVu.h"
 
 class ChLabel : public QLabel
@@ -13,7 +14,7 @@ public:
 signals:
     void mouseHover();
 protected:
-    void enterEvent(QEvent *event) {
+    void enterEvent(QEnterEvent *event) {
         setStyleSheet("background-color: rgb(117, 117, 117); color: rgb(30,144,255);");
         emit mouseHover();
         QLabel::enterEvent(event);

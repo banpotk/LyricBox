@@ -7,7 +7,6 @@ PlaylistWidget::PlaylistWidget(QWidget *parent) :
 {
     ui->setupUi(this);
 
-    #ifdef __linux__
     { // UI Font in linux
         QString fontName = "TH Sarabun New Bold";
         QFont f = ui->lbPlaylist->font();
@@ -20,7 +19,6 @@ PlaylistWidget::PlaylistWidget(QWidget *parent) :
         f.setPointSize(f.pointSize() - 2);
         ui->tableWidget->setFont(f);
     }
-    #endif
 
     QHeaderView *header = ui->tableWidget->horizontalHeader();
     header->setMinimumSectionSize(40);

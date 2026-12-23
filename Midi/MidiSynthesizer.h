@@ -5,12 +5,10 @@
 #include <QMap>
 #include <QTimer>
 
-#include <bass.h>
-#include <bassmidi.h>
-#include <bassmix.h>
-#include <bass_fx.h>
+#include "Midi/BassTypes.h"
 
 #include "Midi/MidiHelper.h"
+#include "Midi/FluidSynthEngine.h"
 #include "BASSFX/FX.h"
 #include "BASSFX/Equalizer31BandFX.h"
 #include "BASSFX/Chorus2FX.h"
@@ -34,19 +32,10 @@ typedef struct
     bool enable;
     int volume;
     int bus;
-    int vsti;
     int device;
     SpeakerType speaker;
     QList<FX*> FXs;
 } Instrument;
-
-typedef struct
-{
-    unsigned int uniqueID;
-    QString vstName;
-    QString vstvendor;
-    QString vstPath;
-} VSTNamePath;
 
 class MidiSynthesizer : public QObject
 {
@@ -106,14 +95,12 @@ public:
     int  volume(InstrumentType t);
     bool isMute(InstrumentType t);
     bool isSolo(InstrumentType t);
-    int  useVSTi(InstrumentType t);
     SpeakerType speaker(InstrumentType t);
     void setDevice(InstrumentType t, int device);
     void setBusGroup(InstrumentType t, int group);
     void setVolume(InstrumentType t, int volume);
     void setMute(InstrumentType t, bool m);
     void setSolo(InstrumentType t, bool s);
-    void setUseVSTi(InstrumentType t, int vstiIndex);
     void setSpeaker(InstrumentType t, SpeakerType speaker);
 
 
@@ -121,13 +108,27 @@ public:
     static void audioDevices(const QMap<int, QString> &devices);
     static bool isSoundFontFile(const QString &sfile);
 
+    // Enumerate real audio output sinks via PulseAudio/PipeWire (no BASS) and
+    // fill outDevices (index 0 = "No sound", 1..N = sinks) plus outDeviceSinks
+    // (same keys -> pulse sink node name for routing). Returns the index of the
+    // system default sink (>=1), or 1 if none — a good initial selection.
+    static int enumerateAudioDevices();
+
     // Fx ----------------------
     QList<Equalizer31BandFX *> equalizer31BandFXs();
     QList<Reverb2FX *> reverbFXs();
     QList<Chorus2FX *> chorusFXs();
 
-    QMap<uint, VSTNamePath> VSTList() { return _vstList; }
-    void setVSTList(const QMap<uint, VSTNamePath> &listMap) { _vstList = listMap; }
+    // LADSPA/LV2 plugin registry (replaces VST on Linux). uid is an app-side
+    // handle; id is the stable LV2 URI / LADSPA "path|label" for persistence.
+    struct PluginNamePath { uint uid; QString id; QString name; bool isLv2; };
+    void scanPlugins();                                   // enumerate LADSPA + LV2
+    QMap<uint, PluginNamePath> pluginList() const { return _pluginList; }
+    uint pluginUidForId(const QString &id) const;         // 0 if unknown
+    // Availability checks: UI เช็คจากที่นี่เพื่อ disable ฟังก์ชันที่ใช้ปลั๊กอิน
+    // เมื่อเครื่องปลายทางไม่มีปลั๊กอินชนิดนั้นติดตั้งอยู่ (โปรแกรมยังทำงานปกติ)
+    bool hasLadspaPlugins() const;                        // มี LADSPA effect ที่สแกนพบหรือไม่
+    bool hasLv2Plugins() const;                           // มี LV2 effect ที่สแกนพบหรือไม่
     // ------------------------------------------
 
 
@@ -148,24 +149,11 @@ public:
     QList<QByteArray> fxChunks(InstrumentType type);
     QList<QList<float>> fxParams(InstrumentType type);
 
-    #ifndef __linux__
-    BASS_VST_INFO vstiInfo(int vstiIndex);
-    QStringList vstiFiles();
-    QString vstiFile(int vstiIndex);
-    DWORD vstiHandle(int vstiIndex);
-    int vstiProgram(int vstiIndex);
-    QList<float> vstiParams(int vstiIndex);
-    QByteArray vstiChunk(int vstiIndex);
-    DWORD setVSTiFile(int vstiIndex, const QString &file);
-    void removeVSTiFile(int vstiIndex);
-    #endif
 
-    const int HANDLE_STREAM_COUNT = 62;
-    const int HANDLE_MIDI_COUNT = 46;
-    const int HANDLE_VSTI_START = 42;
-    const int HANDLE_VSTI_COUNT = 4;
+    const int HANDLE_STREAM_COUNT = 58;
+    const int HANDLE_MIDI_COUNT = 42;
     const int HANDLE_BUS_COUNT = 16;
-    const int HANDLE_BUS_START = 46;
+    const int HANDLE_BUS_START = 42;
 
 public slots:
     void compactSoundfont();
@@ -196,16 +184,8 @@ private:
     QMap<InstrumentType, Instrument> instMap;
     InstrumentType chInstType[16];
 
-    #ifndef __linux__
-    QString mVstiFiles[4];
-    BASS_VST_INFO mVstiInfos[4];
-    int mVstiTempProgram[4];
-    QList<float> mVstiTempParams[4];
-    QByteArray mVstiChunk[4];
-    #endif
 
-    // unique ID,  VSTNamePAth
-    QMap<uint, VSTNamePath> _vstList;
+    QMap<uint, PluginNamePath> _pluginList;
     // ---------------------------
 
     float synth_volume = 1.0f;
@@ -219,8 +199,18 @@ private:
 
     DWORD RPNType = 0;
 
+    // Part A: FluidSynth backend. On Linux all audio is produced by this engine;
+    // the BASS members above are kept only so the shared code still compiles.
+    FluidSynthEngine *fluid = nullptr;
+    void pushFxChain(InstrumentType t);   // sync a bucket's FX chain into the engine
+    void rebuildDeviceRouting();          // map per-channel device indices -> engine slots
+
     // device number, name
     static QMap<int, QString> outDevices;
+
+    // Same keys as outDevices; value = PulseAudio sink node name to route to
+    // (index 0 = "" = no sound). Used by setDefaultDevice to route the engine.
+    static QMap<int, QString> outDeviceSinks;
 };
 
 #endif // MIDISYNTHESIZER_H

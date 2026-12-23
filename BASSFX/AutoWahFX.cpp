@@ -18,13 +18,6 @@ void AutoWahFX::setDryMix(float dm)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fDryMix = dm;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 void AutoWahFX::setWetMix(float wm)
@@ -33,13 +26,6 @@ void AutoWahFX::setWetMix(float wm)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fWetMix = wm;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 void AutoWahFX::setFeedback(float fb)
@@ -48,13 +34,6 @@ void AutoWahFX::setFeedback(float fb)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fFeedback = fb;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 void AutoWahFX::setRate(float r)
@@ -63,13 +42,6 @@ void AutoWahFX::setRate(float r)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fRate = r;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 void AutoWahFX::setRange(float r)
@@ -78,13 +50,6 @@ void AutoWahFX::setRange(float r)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fRange = r;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 void AutoWahFX::setFreq(float f)
@@ -93,13 +58,6 @@ void AutoWahFX::setFreq(float f)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_AUTOWAH aw;
-    if (BASS_FXGetParameters(fx, &aw))
-    {
-        aw.fFreq = f;
-        BASS_FXSetParameters(fx, &aw);
-    }
 }
 
 QList<float> AutoWahFX::params()
@@ -152,26 +110,6 @@ void AutoWahFX::setBypass(bool b)
 
     if (stream == 0)
         return;
-
-    if (_on)
-    {
-        fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_AUTOWAH, priority);
-
-        BASS_BFX_AUTOWAH aw;
-        aw.fDryMix = fDryMix;
-        aw.fWetMix = fWetMix;
-        aw.fFeedback = fFeedback;
-        aw.fRate = fRate;
-        aw.fRange = fRange;
-        aw.fFreq = fFreq;
-        aw.lChannel = BASS_BFX_CHANALL;
-
-        BASS_FXSetParameters(fx, &aw);
-    }
-    else
-    {
-        BASS_ChannelRemoveFX(stream, fx);
-    }
 }
 
 void AutoWahFX::reset()
@@ -182,4 +120,36 @@ void AutoWahFX::reset()
     setRate(2.0f);
     setRange(4.3f);
     setFreq(50.0f);
+}
+
+#include <cmath>
+
+void AutoWahFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    mLfoPhase = 0.0;
+    mFbL = mFbR = 0.0f;
+    mBp.reset();
+}
+
+void AutoWahFX::processBlock(float *left, float *right, int len)
+{
+    double lfoInc = 2.0 * M_PI * fRate / mSr;
+    for (int i = 0; i < len; i++) {
+        if ((i & 31) == 0) {   // refresh swept-bandpass centre every 32 samples
+            double lfo = 0.5 + 0.5 * std::sin(mLfoPhase);          // 0..1
+            double center = fFreq * std::pow(2.0, fRange * lfo);
+            if (center > mSr * 0.49) center = mSr * 0.49;
+            mBp.setBandpass(mSr, center, 2.0);
+        }
+        float inL = left[i]  + fFeedback * mFbL;
+        float inR = right[i] + fFeedback * mFbR;
+        float bL = inL, bR = inR;
+        mBp.process(&bL, &bR, 1);
+        mFbL = bL; mFbR = bR;
+        left[i]  = fDryMix * left[i]  + fWetMix * bL;
+        right[i] = fDryMix * right[i] + fWetMix * bR;
+        mLfoPhase += lfoInc;
+        if (mLfoPhase > 2*M_PI) mLfoPhase -= 2*M_PI;
+    }
 }

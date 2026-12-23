@@ -8,17 +8,44 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileDialog>
+#include <QTemporaryFile>
 #include <QWindow>
+#include <QRegularExpression>
 
 #include "Config.h"
 #include "Utils.h"
-#include "MedleyLoader.h"
 #include "DrumPadsKey.h"
 #include "SettingsDialog.h"
 #include "Midi/MidiFile.h"
+#if __has_include("Midi/HNKFile.h")
 #include "Midi/HNKFile.h"
+#define have_hnk 1
+#else
+#define have_hnk 0
+#endif
+#if __has_include("Midi/EMKFile.h")
+#include "Midi/EMKFile.h"
+#define have_emk 1
+#else
+#define have_emk 0
+#endif
+#if __has_include("Midi/SMDFile.h")
+#include "Midi/SMDFile.h"
+#define have_smd 1
+#else
+#define have_smd 0
+#endif
+#if __has_include("Midi/MKKFile.h")
+#include "Midi/MKKFile.h"
+#define have_mkk 1
+#else
+#define have_mkk 0
+#endif
 #include "Dialogs/AboutDialog.h"
 #include "Dialogs/MapSoundfontDialog.h"
+#include "MedleyLoader.h"
+#include "Dialogs/MedleyDialog.h"
+#include "Dialogs/HotkeysDialog.h"
 #include "Dialogs/MapChannelDialog.h"
 #include "Dialogs/BusDialog.h"
 #include "Dialogs/SpeakerDialog.h"
@@ -26,11 +53,7 @@
 #include "Dialogs/Chorus2Dialog.h"
 #include "Dialogs/Reverb2Dialog.h"
 #include "Dialogs/DeleteSongDialog.h"
-#include "Dialogs/MedleyDialog.h"
 
-#ifndef __linux__
-#include "Dialogs/VSTDirsDialog.h"
-#endif
 
 
 MainWindow::MainWindow(QWidget *parent) :
@@ -38,53 +61,32 @@ MainWindow::MainWindow(QWidget *parent) :
     ui(new Ui::MainWindow)
 {
 
+    // A transparent karaoke background needs an alpha-capable top-level
+    // surface. Set this before the window is shown; changing it afterwards is
+    // not reliably supported by Qt/window managers.
+    setAttribute(Qt::WA_TranslucentBackground);
+
     // List audio device and Init BASS
-    {
-        QMap<int, QString> dvs;
-        int a, count=0;
-        BASS_DEVICEINFO info;
-        for (a=0; BASS_GetDeviceInfo(a, &info); a++)
-        {
-            #ifdef __linux__
-            if (info.flags&BASS_DEVICE_ENABLED && BASS_Init(a, 44100, BASS_DEVICE_SPEAKERS, NULL, NULL)) { // device is enabled
-                dvs[a] =  QString(info.name);
-                count++; // count it
-            }
-            #else
-            if (info.flags&BASS_DEVICE_ENABLED) { // device is enabled
-                BASS_Init(a, 44100, BASS_DEVICE_SPEAKERS, NULL, NULL);
-                dvs[a] =  QString(info.name);
-                count++; // count it
-            }
-            #endif
-        }
-        MidiSynthesizer::audioDevices(dvs);
-    }
-
-    BASS_SetDevice(1);
-    BASS_FX_GetVersion();
-
-    auto concurentThreadsSupported = Utils::concurentThreadsSupported();
-    float nVoices = (concurentThreadsSupported > 1) ? 500 : 256;
-
-    BASS_SetConfig(BASS_CONFIG_BUFFER, 100);
-    BASS_SetConfig(BASS_CONFIG_UPDATEPERIOD, 10);
-    BASS_SetConfig(BASS_CONFIG_MIDI_VOICES, nVoices);
-    BASS_SetConfig(BASS_CONFIG_MIDI_COMPACT, true);
-    // End Init BASS
+    // FluidSynth backend: enumerate real PulseAudio/PipeWire sinks (no BASS, so
+    // BASS never grabs the ALSA device). Keeps the same outDevices contract the
+    // Settings combo + setDefaultDevice expect (index 0 = "No sound").
+    int linuxDefaultDev = MidiSynthesizer::enumerateAudioDevices();
 
 
     bgWidget = new Background(this);
-    lyrWidget = new LyricsWidget(this);
+    // The lyrics are painted on top of the background widget. Keeping the
+    // lyrics as a child of the background (instead of a sibling above it) makes
+    // Qt repaint the background behind the lyrics whenever a text area is
+    // repainted. Without that, a fractional-DPI repaint can leave unpainted
+    // (transparent) pixel rows in the translucent surface, which show up as
+    // thin lines of the desktop through the window.
+    lyrWidget = new LyricsWidget(bgWidget);
     updateDetail = new Detail(this);
 
     ui->setupUi(this);
 
-    #ifdef _WIN32
-    taskbarButton = new QWinTaskbarButton();
-    #endif
 
-    settings = new QSettings(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    settings = new QSettings(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
 
     // lang
     QString lang = settings->value("Language", "th").toString();
@@ -92,12 +94,20 @@ MainWindow::MainWindow(QWidget *parent) :
         setEngLang();
 
     QString ncn = settings->value("NCNPath", QDir::currentPath() + "/Songs/NCN").toString();
+#if have_hnk || have_emk || have_smd || have_mkk
     QString hnk = settings->value("HNKPath", QDir::currentPath() + "/Songs/HNK").toString();
+#endif
     QString kar = settings->value("KARPath", QDir::currentPath() + "/Songs/KAR").toString();
 
     db = new SongDatabase();
     db->setNcnPath(ncn);
+#if have_hnk || have_emk || have_smd || have_mkk
     db->setHNKPath(hnk);
+    // โฟลเดอร์แยกต่อชนิด (ว่าง = ใช้โฟลเดอร์ HNK แทนโดยอัตโนมัติใน getter ของ SongDatabase)
+    db->setEMKPath(settings->value("EMKPath", "").toString());
+    db->setSMDPath(settings->value("SMDPath", "").toString());
+    db->setMKKPath(settings->value("MKKPath", "").toString());
+#endif
     db->setKarPath(kar);
 
 
@@ -154,9 +164,11 @@ MainWindow::MainWindow(QWidget *parent) :
         int bg = settings->value("BackgroundType", 0).toInt();
         QString bgColor = settings->value("BackgroundColor", "#515151").toString();
         QString bgImg = settings->value("BackgroundImage", "").toString();
+        int bgTransparency = settings->value("BackgroundTransparency", 50).toInt();
         bgWidget->setBackgroundType((Background::BackgroundType)bg);
         bgWidget->setBackgroundColor(bgColor);
         bgWidget->setBackgroundImage(bgImg);
+        bgWidget->setBackgroundTransparency(bgTransparency);
 
         int w       = settings->value("WindowWidth", this->minimumWidth()).toInt();
         int h       = settings->value("WindowHeight", this->minimumHeight()).toInt();
@@ -183,7 +195,7 @@ MainWindow::MainWindow(QWidget *parent) :
         bool lBass  = settings->value("MidiLockBass", false).toBool();
         int synBuf  = settings->value("SynthBuffer", 100).toInt();
 
-        BASS_SetConfig(BASS_CONFIG_BUFFER, synBuf);
+        Q_UNUSED(synBuf);
         player->setMidiOut(oPort);
         player->setMidiIn(iPort);
         player->setVolume(vl);
@@ -211,7 +223,6 @@ MainWindow::MainWindow(QWidget *parent) :
 
         connect(player, SIGNAL(finished()), this, SLOT(onPlayerThreadFinished()));
         connect(player, SIGNAL(bpmChanged(int)), ui->rhmWidget, SLOT(setBpm(int)));
-
         connect(player, SIGNAL(nextMedleyStarted()), lyricsTimer, SLOT(stop()));
         connect(player, SIGNAL(nextMedleyStarted()), this, SLOT(onNextMedleyStarted()));
         connect(player, SIGNAL(nextMedleyStarted()), this, SLOT(switchMedleyLyrics()));
@@ -226,7 +237,10 @@ MainWindow::MainWindow(QWidget *parent) :
 
         // Audio out
         int aout = settings->value("SynthDefaultDevice", 1).toInt();
-        synth->setDefaultDevice(aout);
+        // The saved index may be a stale BASS device number (sinks differ). If
+        // it no longer maps to a sink, fall back to the system default sink.
+        if (!synth->setDefaultDevice(aout))
+            synth->setDefaultDevice(linuxDefaultDev);
 
         // floating and fx
         bool useFloat = settings->value("SynthFloatPoint", true).toBool();
@@ -247,9 +261,10 @@ MainWindow::MainWindow(QWidget *parent) :
 
 
     { // Lyrics
-        QString family  = settings->value("LyricsFamily", font().family()).toString();
+        const QString defaultLyricsFamily = "TH Sarabun New";
+        QString family  = settings->value("LyricsFamily", defaultLyricsFamily).toString();
         int size        = settings->value("LyricsSize", 40).toInt();
-        int weight      = settings->value("LyricsWeight", 75).toInt();
+        int weight      = settings->value("LyricsWeight", QFont::Bold).toInt();
         bool italic     = settings->value("LyricsItalic", false).toBool();
         bool strikeOut  = settings->value("LyricsStrikeOut", false).toBool();
         bool underline  = settings->value("LyricsUnderline", false).toBool();
@@ -276,12 +291,13 @@ MainWindow::MainWindow(QWidget *parent) :
         QFont f;
         f.setFamily(family);
         f.setPointSize(size);
-        f.setWeight(weight);
+        f.setWeight(static_cast<QFont::Weight>(weight));
         f.setItalic(italic);
         f.setStrikeOut(strikeOut);
         f.setUnderline(underline);
 
         lyrWidget->setTextFont(f);
+        ui->songDetail->setTextFont(f);
         lyrWidget->setTextColor(QColor(tColor));
         lyrWidget->setTextBorderColor(QColor(tbColor));
         lyrWidget->setTextBorderOutColor(QColor(toColor));
@@ -333,9 +349,8 @@ MainWindow::MainWindow(QWidget *parent) :
             ui->btnVolumeMute->setIconFiles(":/Icons/volume-white", ":/Icons/volume-blue");
         }
 
-        #ifdef __linux__
         { // UI Font in linux
-            QString fontName = "TH Sarabun New Bold";
+            QString fontName = "TH Sarabun New";
             QFont f = ui->lbSearch->font();
             f.setBold(true);
             f.setFamily(fontName);
@@ -352,10 +367,9 @@ MainWindow::MainWindow(QWidget *parent) :
             f.setPointSize(f.pointSize() - 4);
             ui->lbLyrics->setFont(f);
         }
-        #endif
 
         connect(db, SIGNAL(started()), updateDetail, SLOT(show()));
-        connect(db, SIGNAL(finished()), updateDetail, SLOT(hide()));
+        connect(db, SIGNAL(finished()), this, SLOT(onDbUpdateFinished()));
         connect(db, SIGNAL(updatePositionChanged(int)), this, SLOT(onDbUpdateChanged(int)));
 
         connect(timer1, SIGNAL(timeout()), this, SLOT(showCurrentTime()));
@@ -377,31 +391,9 @@ MainWindow::MainWindow(QWidget *parent) :
         timer1->start(1000);
     }
 
-
-    #ifdef _WIN32
-    // WinSparkle
-    #ifdef Q_PROCESSOR_X86_64
-    QString appcastUrl = "https://raw.githubusercontent.com/pie62/HandyKaraoke-updates-repo/master/appcast-x64.xml";
-    #else
-    QString appcastUrl = "https://raw.githubusercontent.com/pie62/HandyKaraoke-updates-repo/master/appcast-x86.xml";
-    #endif
-    win_sparkle_set_appcast_url(appcastUrl.toStdString().c_str());
-    win_sparkle_set_app_details(qApp->organizationName().toStdWString().c_str(),
-                                qApp->applicationName().toStdWString().c_str(),
-                                qApp->applicationVersion().toStdWString().c_str());
-
-    win_sparkle_init();
-    win_sparkle_set_shutdown_request_callback(updateShutdownRequest);
-
-    QFile keyFile(":/dsa_pub.pem");
-    keyFile.open(QFile::ReadOnly);
-    win_sparkle_set_dsa_pub_pem(keyFile.readAll().constData());
-    keyFile.close();
-    #endif
-
-
     // Menu
     connect(this, SIGNAL(customContextMenuRequested(const QPoint&)), this, SLOT(showContextMenu(const QPoint&)));
+
 }
 
 MainWindow::~MainWindow()
@@ -409,10 +401,6 @@ MainWindow::~MainWindow()
     stop();
 
 
-    #ifdef _WIN32
-    // WinSparkle
-    win_sparkle_cleanup();
-    #endif
 
     delete synthMix;
 
@@ -451,9 +439,6 @@ MainWindow::~MainWindow()
     delete db;
     delete settings;
 
-    #ifdef _WIN32
-    delete taskbarButton;
-    #endif
 
     delete ui;
 
@@ -461,12 +446,12 @@ MainWindow::~MainWindow()
     delete lyrWidget;
     delete bgWidget;
 
-    BASS_Free();
 }
 
 void MainWindow::play(int index, int position)
 {
-    if (player->isUseMedley() && player->isPlayerPlaying()) {
+    if (player->isUseMedley() && player->isPlayerPlaying()
+            && index >= 0 && index < playlist.size()) {
         loadNextMedley(playlist[index]);
         connect(medleyLoader, &MedleyLoader::finished, [this, index](){
             MidiSequencer *seq = player->midiSequencer();
@@ -477,7 +462,6 @@ void MainWindow::play(int index, int position)
     }
 
     stop();
-
     if (index == -1 && playingSong.id() != "")
     {
         lyrWidget->reset();
@@ -494,10 +478,6 @@ void MainWindow::play(int index, int position)
                 secondLyr->setSeekPositionCursor(position);
         }
 
-        #ifdef _WIN32
-        taskbarButton->progress()->resume();
-        taskbarButton->progress()->show();
-        #endif
 
         if (position > 0)
             player->setPositionTick(position);
@@ -551,37 +531,74 @@ void MainWindow::play(int index, int position)
             Utils::readCurFile(curPath, player->midiFile()->resorution()));
 
     }
-    else if (playingSong.songType() == "HNK")
+#if have_hnk || have_emk || have_smd || have_mkk
+    else if (playingSong.songType() == "HNK" || playingSong.songType() == "EMK"
+          || playingSong.songType() == "SMD" || playingSong.songType() == "MKK")
     {
-        // HNK File
-        QString p = db->hnkPath() + playingSong.path();
+        // Both archive formats use the existing HNK song directory.
+        QString p = db->archivePath(playingSong.songType()) + playingSong.path();
         if (!QFile::exists(p)) {
             QMessageBox::warning(this, tr("ไม่สามารถเล่นเพลงได้"),
                                  tr("ไม่มีไฟล์ ") + p, QMessageBox::Ok);
             return;
         }
 
-        QFile mid(TEMP_MIDI_DIR_PATH);
-        if (mid.exists())
-            mid.remove();
+        QFile archive(p);
+        QByteArray midData, lyrData, curData;
+        if (archive.open(QIODevice::ReadOnly)) {
+#if have_hnk
+            if (playingSong.songType() == "HNK") {
+                midData = HNKFile::midData(&archive);
+                lyrData = HNKFile::lyrData(&archive);
+                curData = HNKFile::curData(&archive);
+            }
+#endif
+#if have_emk
+            if (playingSong.songType() == "EMK") {
+                midData = EMKFile::midData(&archive);
+                lyrData = EMKFile::lyrData(&archive);
+                curData = EMKFile::curData(&archive);
+            }
+#endif
+#if have_smd
+            if (playingSong.songType() == "SMD") {
+                midData = SMDFile::midData(&archive);
+                lyrData = SMDFile::lyrData(&archive);
+                curData = SMDFile::curData(&archive);
+            }
+#endif
+#if have_mkk
+            if (playingSong.songType() == "MKK") {
+                midData = MKKFile::midData(&archive);
+                lyrData = MKKFile::lyrData(&archive);
+                curData = MKKFile::curData(&archive);
+            }
+#endif
+        }
 
-        mid.open(QFile::ReadWrite);
-        mid.write(HNKFile::midData(p));
-        mid.close();
-
-        if (!player->load(TEMP_MIDI_DIR_PATH, true)) {
+        QTemporaryFile mid(QDir::tempPath() + "/LyricBox-XXXXXX.mid");
+        // CUR ขนาดเลขคี่ (พบบางไฟล์ HNK เช่น 11372): ไบต์สุดท้ายที่เกินคู่จะถูกข้ามตอนอ่านค่าเคอร์เซอร์
+        // ไม่ถือว่าไฟล์เสียหาย ดังนั้นไม่เช็คขนาดคู่ตรงนี้
+        if (midData.isEmpty() || lyrData.isEmpty() || curData.isEmpty()
+            || !mid.open()
+            || mid.write(midData) != midData.size() || !mid.flush()) {
             QMessageBox::warning(this, tr("ไม่สามารถเล่นเพลงได้"),
                                  tr("ไฟล์อาจเสียหายไม่สามารถอ่านได้"), QMessageBox::Ok);
-            mid.remove();
+            return;
+        }
+        mid.close();
+
+        if (!player->load(mid.fileName(), true)) {
+            QMessageBox::warning(this, tr("ไม่สามารถเล่นเพลงได้"),
+                                 tr("ไฟล์อาจเสียหายไม่สามารถอ่านได้"), QMessageBox::Ok);
             return;
         }
 
-        mid.remove();
-
-        lyrWidget->setLyrics(Utils::readLyrics(HNKFile::lyrData(p)),
-            Utils::readCurFile(HNKFile::curData(p), player->midiFile()->resorution()));
+        lyrWidget->setLyrics(Utils::readLyrics(lyrData),
+            Utils::readCurFile(curData, player->midiFile()->resorution()));
 
     }
+#endif
     else if (playingSong.songType() == "KAR")
     {
         // KAR file
@@ -611,12 +628,6 @@ void MainWindow::play(int index, int position)
     onPlayerDurationTickChanged(player->durationTick());
     onPlayerDurationMSChanged(player->durationMs());
 
-    #ifdef _WIN32
-    taskbarButton->progress()->setValue(0);
-    taskbarButton->progress()->setMaximum(player->durationTick());
-    taskbarButton->progress()->resume();
-    taskbarButton->progress()->show();
-    #endif
 
     // RHM
     ui->rhmWidget->setBeat(MidiHelper::calculateBeats(player->midiFile()), player->beatCount());
@@ -650,7 +661,6 @@ void MainWindow::play(int index, int position)
 
     if (secondLyr != nullptr)
         secondLyr->show();
-
     positionTimer->start();
     lyricsTimer->start();
 
@@ -668,9 +678,6 @@ void MainWindow::pause()
         secondLyr->stopAnimation();
     player->stop();
 
-    #ifdef _WIN32
-    taskbarButton->progress()->pause();
-    #endif
 }
 
 void MainWindow::resume()
@@ -679,9 +686,6 @@ void MainWindow::resume()
     positionTimer->start();
     lyricsTimer->start();
 
-    #ifdef _WIN32
-    taskbarButton->progress()->resume();
-    #endif
 }
 
 void MainWindow::stop()
@@ -702,10 +706,6 @@ void MainWindow::stop()
 
     ui->rhmWidget->reset();
 
-    #ifdef _WIN32
-    taskbarButton->progress()->hide();
-    taskbarButton->progress()->setValue(0);
-    #endif
 }
 
 void MainWindow::playNext()
@@ -728,15 +728,9 @@ void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
 
-    #ifdef _WIN32
-    taskbarButton->setWindow(this->windowHandle());
-    #endif
 
     if (firstShow)
     {
-        #ifdef _WIN32
-        win_sparkle_check_update_without_ui();
-        #endif
         firstShow = false;
     }
 }
@@ -800,8 +794,10 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 
             if (ui->playlistWidget->currentRow() == playingIndex + 1) {
                 MidiSequencer *seq = player->midiSequencerTemp();
-                seq->setCutStartBar(s->cutStartBar());
-                seq->setCutEndBar(s->cutEndBar());
+                if (seq != nullptr) {
+                    seq->setCutStartBar(s->cutStartBar());
+                    seq->setCutEndBar(s->cutEndBar());
+                }
             }
             break;
         }
@@ -899,8 +895,14 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
                     if (i >= ui->playlistWidget->rowCount() -1)
                         break;
 
-                    swapInPlaylist(i, i+1);
+                    playlist.swapItemsAt(i, i+1);
+                    ui->playlistWidget->swapRow(i, i+1);
+                    ui->playlistWidget->setCurrentRow(i+1);
                     timer2->start(playlist_timeout);
+                    if (player->isUseMedley() && ((i == playingIndex + 1) || ((i + 1) == playingIndex + 1))
+                            && (playlist.size() > playingIndex + 1)) {
+                        loadNextMedley(playlist[playingIndex + 1]);
+                    }
                 }
                 break;
             case Qt::Key_Minus:
@@ -909,8 +911,14 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
                     if (i == 0)
                         break;
 
-                    swapInPlaylist(i, i-1);
+                    playlist.swapItemsAt(i, i-1);
+                    ui->playlistWidget->swapRow(i, i-1);
+                    ui->playlistWidget->setCurrentRow(i-1);
                     timer2->start(playlist_timeout);
+                    if (player->isUseMedley() && ((i == playingIndex + 1) || ((i - 1) == playingIndex + 1))
+                            && (playlist.size() > playingIndex + 1)) {
+                        loadNextMedley(playlist[playingIndex + 1]);
+                    }
                 }
                 break;
             case Qt::Key_S:
@@ -972,8 +980,9 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
                 ui->detail->setDetail(tr("เมดเลย์ "), tr("ปิด"));
                 ui->detail->show();
                 detailTimer->start(3000);
-                if (this->width() < 1160 && ui->chMix->isVisible())
+                if (this->width() < 1160 && ui->chMix->isVisible()) {
                     ui->lcdTime->hide();
+                }
             }
         } else {
             MedleyDialog dlg(this, player);
@@ -986,8 +995,9 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
                 ui->detail->setDetail(tr("เมดเลย์ "), tr("เปิด"));
                 ui->detail->show();
                 detailTimer->start(3000);
-                if (this->width() < 1160 && ui->chMix->isVisible())
+                if (this->width() < 1160 && ui->chMix->isVisible()) {
                     ui->lcdTime->hide();
+                }
             }
         }
         break;
@@ -1060,7 +1070,16 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
             int i = ui->playlistWidget->currentRow();
             if (i<0)
                 break;
-            removeFromPlaylist(i);
+            delete playlist.at(i);
+            playlist.removeAt(i);
+            ui->playlistWidget->removeRow(i);
+
+            if (playlist.size() == 0)
+                player->unloadNextMedley();
+
+            if (player->isUseMedley() && (i == playingIndex + 1) && (playlist.size() > playingIndex + 1))
+                loadNextMedley(playlist[playingIndex + 1]);
+
             showPlaylist();
             timer2->start(playlist_timeout);
             break;
@@ -1222,7 +1241,22 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Return:
         if (ui->frameSearch->isVisible()) {
             Song *s = db->currentSong();
-            addToPlaylist(s);
+            ui->playlistWidget->addSong(s);
+
+            Song *songToAdd = new Song();
+            *songToAdd = *s;
+
+            if (player->isUseMedley()) {
+                int medleySpeed = player->medleyBPM() - songToAdd->tempo();
+                songToAdd->setBpmSpeed(songToAdd->bpmSpeed() + medleySpeed);
+            }
+
+            playlist.append(songToAdd);
+
+            if (player->isUseMedley() && !player->isPlayerStopped()
+                    && ((playlist.size() - 1 - playingIndex) == 1)) {
+                loadNextMedley(songToAdd);
+            }
 
             if (auto_playnext && playlist.count() == 1 && player->isPlayerStopped()) {
                 play(0);
@@ -1236,7 +1270,8 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         }
         break;
     case Qt::Key_Space:
-        if (player->isUseMedley() && ui->playlistWidget->isVisible()) {
+        if (player->isUseMedley() && ui->playlistWidget->isVisible()
+                && ui->playlistWidget->currentRow() >= 0) {
             timer2->stop();
             Song *s = playlist[ui->playlistWidget->currentRow()];
             ui->songMedley->setup(s->cutStartBar(), s->cutEndBar());
@@ -1249,26 +1284,41 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
             timer2->start(songDetail_timeout);
             break;
         }
+        [[fallthrough]];
     case Qt::Key_Plus:
         if (ui->playlistWidget->isVisible()) {
             int i = ui->playlistWidget->currentRow();
             if (i >= ui->playlistWidget->rowCount() -1)
                 break;
 
-            swapInPlaylist(i, i+1);
+            playlist.swapItemsAt(i, i+1);
+            ui->playlistWidget->swapRow(i, i+1);
+            ui->playlistWidget->setCurrentRow(i+1);
             timer2->start(playlist_timeout);
+            if (player->isUseMedley() && ((i == playingIndex + 1) || ((i + 1) == playingIndex + 1))
+                    && (playlist.size() > playingIndex + 1)) {
+                loadNextMedley(playlist[playingIndex + 1]);
+            }
             break;
         }
+        [[fallthrough]];
     case Qt::Key_Minus:
         if (ui->playlistWidget->isVisible()) {
             int i = ui->playlistWidget->currentRow();
             if (i == 0)
                 break;
 
-            swapInPlaylist(i, i-1);
+            playlist.swapItemsAt(i, i-1);
+            ui->playlistWidget->swapRow(i, i-1);
+            ui->playlistWidget->setCurrentRow(i-1);
             timer2->start(playlist_timeout);
+            if (player->isUseMedley() && ((i == playingIndex + 1) || ((i - 1) == playingIndex + 1))
+                    && (playlist.size() > playingIndex + 1)) {
+                loadNextMedley(playlist[playingIndex + 1]);
+            }
             break;
         }
+        [[fallthrough]];
     default:
         if (searchBoxChangeBpm) {
             ui->lbSearch->setText("_");
@@ -1300,62 +1350,6 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
     }
 }
 
-void MainWindow::loadNextMedley(Song *song)
-{
-    if ((medleyLoader != nullptr) && medleyLoader->isRunning())
-        medleyLoader->wait();
-
-    medleyLoader = new MedleyLoader(this, song, db, player, lyrWidget, secondLyr);
-    connect(medleyLoader, &MedleyLoader::finished, [this](){
-        medleyLoader->deleteLater();
-        medleyLoader = nullptr;
-    });
-    medleyLoader->start();
-}
-
-void MainWindow::addToPlaylist(Song *song)
-{
-    Song *songToAdd = new Song();
-    *songToAdd = *song;
-
-    if (player->isUseMedley()) {
-        int medleySpeed = player->medleyBPM() - songToAdd->tempo();
-        songToAdd->setBpmSpeed(songToAdd->bpmSpeed() + medleySpeed);
-    }
-
-    playlist.append(songToAdd);
-    ui->playlistWidget->addSong(songToAdd);
-
-    if (player->isUseMedley() && !player->isPlayerStopped() && ((playlist.size() - 1 - playingIndex) == 1)) {
-        loadNextMedley(songToAdd);
-    }
-}
-
-void MainWindow::removeFromPlaylist(int index)
-{
-    delete playlist.takeAt(index);
-    ui->playlistWidget->removeRow(index);
-
-    if (playlist.size() == 0)
-        player->unloadNextMedley();
-
-    if (player->isUseMedley() && (index == playingIndex + 1) && (playlist.size() > playingIndex + 1))
-        loadNextMedley(playlist[playingIndex + 1]);
-}
-
-void MainWindow::swapInPlaylist(int index, int toIndex)
-{
-    playlist.swap(index, toIndex);
-    ui->playlistWidget->swapRow(index, toIndex);
-    ui->playlistWidget->setCurrentRow(toIndex);
-
-    bool isNextSong = (index == playingIndex + 1) || (toIndex == playingIndex + 1);
-
-    if (player->isUseMedley() && isNextSong && (playlist.size() > playingIndex + 1)) {
-        loadNextMedley(playlist[playingIndex + 1]);
-    }
-}
-
 void MainWindow::updateShutdownRequest()
 {
     qApp->quit();
@@ -1365,8 +1359,8 @@ void MainWindow::showFrameSearch()
 {
     ui->chMix->hide();
     ui->expandChMix->hide();
-    ui->songDetail->hide();
-    ui->playlistWidget->hide();
+    hideOverlay(ui->songDetail);
+    hideOverlay(ui->playlistWidget);
 
     ui->frameSearch->show();
 }
@@ -1375,8 +1369,8 @@ void MainWindow::showPlaylist()
 {
     ui->chMix->hide();
     ui->expandChMix->hide();
-    ui->songDetail->hide();
-    ui->frameSearch->hide();
+    hideOverlay(ui->songDetail);
+    hideOverlay(ui->frameSearch);
 
     ui->playlistWidget->show();
 }
@@ -1385,10 +1379,15 @@ void MainWindow::showSongDetail()
 {
     ui->chMix->hide();
     ui->expandChMix->hide();
-    ui->frameSearch->hide();
-    ui->playlistWidget->hide();
+    hideOverlay(ui->frameSearch);
+    hideOverlay(ui->playlistWidget);
 
     ui->songDetail->show();
+}
+
+void MainWindow::setSongDetailFont(const QFont &f)
+{
+    ui->songDetail->setTextFont(f);
 }
 
 
@@ -1427,11 +1426,32 @@ void MainWindow::onChMixLockChanged(bool lock)
     }
 }
 
+// The search box, playlist and song detail are painted on top of a translucent
+// window. Hiding one only repaints the strip it covered, and with a fractional
+// device pixel ratio that strip can be rounded a pixel short, leaving the last
+// row of the panel (for example its border) on screen until something else
+// happens to repaint it. Repaint the whole window so nothing stays behind.
+void MainWindow::hideOverlay(QWidget *panel)
+{
+    if (!panel->isVisible())
+        return;
+
+    panel->hide();
+    update();
+}
+
+// The progress popup has a 1 px border; hiding it must not leave that border
+// on screen (see hideOverlay()).
+void MainWindow::onDbUpdateFinished()
+{
+    hideOverlay(updateDetail);
+}
+
 void MainWindow::hideUIFrame()
 {
-    ui->frameSearch->hide();
-    ui->playlistWidget->hide();
-    ui->songDetail->hide();
+    hideOverlay(ui->frameSearch);
+    hideOverlay(ui->playlistWidget);
+    hideOverlay(ui->songDetail);
 
     if (ui->chMix->isLock()) {
         ui->chMix->show();
@@ -1448,8 +1468,15 @@ void MainWindow::showCurrentTime()
 
 void MainWindow::setFrameSearch(Song *s)
 {
-    ui->lbId->setText(s->id());
-    ui->lbName->setText(" " + s->name());
+    QString id = s->id();
+    if ( s->songType() == "KAR")
+    {
+	QStringList texts = id.split(QRegularExpression("-"));
+	if ( texts.size() > 0 )
+		id = texts[0];
+    }
+    ui->lbId->setText(id);
+    ui->lbName->setText(" : " + s->name());
     ui->lbBtw->setText("-");
     ui->lbArtist->setText(s->artist());
     if (s->key() != "")
@@ -1461,6 +1488,10 @@ void MainWindow::setFrameSearch(Song *s)
 
     if (s->artist().length() == 0) {
         ui->lbBtw->hide();
+    }
+    else
+	{
+	    ui->lbBtw->show();
     }
 }
 
@@ -1474,14 +1505,14 @@ void MainWindow::showContextMenu(const QPoint &pos)
 
     QAction actionSettings(tr("ตั้งค่า..."), this);
     QAction actionMappChanel(tr("แยกช่องสัญญาณ..."), this);
-    QAction actionShowSynthMixDlg(tr("Handy Synth Mixer..."), this);
+    QAction actionShowSynthMixDlg(tr("LyricBox Synth Mixer..."), this);
     QAction actionShowEqDlg(tr("อีควอไลเซอร์"), this);
     QAction actionShowChorusDlg(tr("เอฟเฟ็กต์เสียงประสาน"), this);
     QAction actionShowReverbDlg(tr("เอฟเฟ็กต์เสียงก้อง"), this);
     QAction actionMapSF(tr("ตารางเลือกใช้ซาวด์ฟ้อนท์..."), this);
+    QAction actionHotkeys(tr("ปุ่มลัด..."), this);
     QAction actionSecondMonitor(tr("ระบบ 2 หน้าจอ"), this);
     QAction actionFullScreen(tr("เต็มหน้าจอ (ย่อ/ขยาย)"), this);
-    QAction actionCheckUpdate(tr("ตรวจสอบอัพเดท..."), this);
     QAction actionAbout(tr("เกี่ยวกับ..."), this);
     QAction actionAboutQt(tr("เกี่ยวกับ Qt..."), this);
     QAction actionExit(tr("ออกจากโปรแกรม"), this);
@@ -1498,9 +1529,9 @@ void MainWindow::showContextMenu(const QPoint &pos)
     connect(&actionShowReverbDlg, SIGNAL(triggered()), this, SLOT(showReverbDialog()));
     connect(&actionShowChorusDlg, SIGNAL(triggered()), this, SLOT(showChorusDialog()));
     connect(&actionMapSF, SIGNAL(triggered()), this, SLOT(showMapSFDialog()));
+    connect(&actionHotkeys, SIGNAL(triggered()), this, SLOT(showHotkeysDialog()));
     connect(&actionSecondMonitor, SIGNAL(triggered()), this, SLOT(showSecondMonitor()));
     connect(&actionFullScreen, SIGNAL(triggered()), this, SLOT(showFullScreenOrNormal()));
-    connect(&actionCheckUpdate, SIGNAL(triggered()), this, SLOT(showCheckUpdateDialog()));
     connect(&actionAbout, SIGNAL(triggered()), this, SLOT(showAboutDialog()));
     connect(&actionAboutQt, SIGNAL(triggered()), this, SLOT(showAboutQtDialog()));
     connect(&actionExit, SIGNAL(triggered()), this, SLOT(close()));
@@ -1513,7 +1544,7 @@ void MainWindow::showContextMenu(const QPoint &pos)
 
     // synth mixer tool
     {
-        QMenu *m = menu.addMenu(tr("Handy Synth Mixer Tool"));
+        QMenu *m = menu.addMenu(tr("LyricBox Synth Mixer Tool"));
 
         QAction *act = m->addAction(tr("บัสกรุ๊ป..."));
         connect(act, SIGNAL(triggered()), this, SLOT(showBusGroupDialog()));
@@ -1521,16 +1552,13 @@ void MainWindow::showContextMenu(const QPoint &pos)
         act = m->addAction(tr("แยกอุปกรณ์เสียง/ลำโพง..."));
         connect(act, SIGNAL(triggered()), this, SLOT(showSpeakerDialog()));
 
-        #ifndef __linux__
-        act = m->addAction(tr("จัดการ VST && VSTi..."));
-        connect(act, SIGNAL(triggered()), this, SLOT(showVSTDirDialog()));
-        #endif
     }
 
     menu.addAction(&actionShowEqDlg);
     menu.addAction(&actionShowChorusDlg);
     menu.addAction(&actionShowReverbDlg);
     menu.addAction(&actionMapSF);
+    menu.addAction(&actionHotkeys);
     menu.addSeparator();
     menu.addAction(&actionSecondMonitor);
     menu.addAction(&actionFullScreen);
@@ -1552,9 +1580,6 @@ void MainWindow::showContextMenu(const QPoint &pos)
         menu.addSeparator();
     }
 
-    #ifdef _WIN32
-    menu.addAction(&actionCheckUpdate);
-    #endif
 
     menu.addAction(&actionAbout);
     menu.addAction(&actionAboutQt);
@@ -1636,17 +1661,6 @@ void MainWindow::showSpeakerDialog()
     dlg.exec();
 }
 
-void MainWindow::showVSTDirDialog()
-{
-    #ifndef __linux__
-    VSTDirsDialog dlg(this, this);
-    dlg.setModal(true);
-    dlg.adjustSize();
-    dlg.setMinimumSize(dlg.size());
-    dlg.exec();
-#endif
-}
-
 void MainWindow::minimizeWindow()
 {
     setWindowState(Qt::WindowMinimized);
@@ -1660,22 +1674,100 @@ void MainWindow::showMapSFDialog()
     msfDlg.exec();
 }
 
+void MainWindow::showHotkeysDialog()
+{
+    HotkeysDialog dlg(this);
+    dlg.setModal(true);
+    dlg.setMinimumSize(dlg.size());
+    dlg.exec();
+}
+
+void MainWindow::loadNextMedley(Song *song)
+{
+    if ((medleyLoader != nullptr) && medleyLoader->isRunning())
+        medleyLoader->wait();
+
+    medleyLoader = new MedleyLoader(this, song, db, player, lyrWidget, secondLyr);
+    connect(medleyLoader, &MedleyLoader::finished, [this](){
+        medleyLoader->deleteLater();
+        medleyLoader = nullptr;
+    });
+    medleyLoader->start();
+}
+
+void MainWindow::switchMedleyLyrics()
+{
+    lyrWidget->hide();
+    lyrWidget->switchToLyricsTemp();
+    lyrWidget->setSeekPositionCursor(player->positionTick());
+    lyrWidget->show();
+}
+
+void MainWindow::switchMedleyLyrics2()
+{
+    if (secondLyr != nullptr) {
+        secondLyr->hide();
+        secondLyr->switchToLyricsTemp();
+        secondLyr->setSeekPositionCursor(player->positionTick());
+        secondLyr->show();
+    }
+}
+
+void MainWindow::onNextMedleyStarted()
+{
+    int index = playingIndex + 1;
+
+    if (index < 0 || index >= playlist.size())
+        return;
+
+    playingSong = *playlist[index];
+
+    if (remove_playlist && playlist.size() > 0) {
+        delete playlist.takeAt(index);
+        ui->playlistWidget->removeRow(index);
+        playingIndex = -1;
+    }
+
+    positionTimer->stop();
+
+    onPlayerDurationTickChanged(player->durationTick());
+    onPlayerDurationMSChanged(player->durationMs());
+
+    ui->rhmWidget->setBeat(MidiHelper::calculateBeats(player->midiFile()), player->beatCount());
+
+    positionTimer->start();
+
+    ui->frameSearch->hide();
+    ui->playlistWidget->hide();
+    ui->chMix->hide();
+    ui->expandChMix->hide();
+
+    // SongDetail
+    ui->songDetail->setDetail(&playingSong);
+    ui->songDetail->adjustSize();
+    ui->songDetail->show();
+    timer2->start(songDetail_timeout);
+}
+
+void MainWindow::onNextMedleyAfterStarted()
+{
+    if ((playingIndex + 1) < playlist.size())
+        loadNextMedley(playlist[playingIndex + 1]);
+}
+
 void MainWindow::showSecondMonitor()
 {
     if (secondLyr == nullptr) {
         this->stop();
         secondMonitor = new SecondMonitorDialog(this, lyrWidget);
-        secondMonitor->setWindowTitle("หน้าจอที่สอง - Handy Karaoke");
-        #ifdef _WIN32
-        secondMonitor->setWindowFlags(Qt::Dialog | Qt::WindowTitleHint);
-        #else
+        secondMonitor->setWindowTitle("หน้าจอที่สอง - LyricBox");
         secondMonitor->setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
-        #endif
 
         Background *bg = secondMonitor->backgroundWidget();
         bg->setBackgroundType(bgWidget->backgroundType());
         bg->setBackgroundColor(bgWidget->backgroundColor());
         bg->setBackgroundImage(bgWidget->backgroundImage());
+        bg->setBackgroundTransparency(bgWidget->backgroundTransparency());
 
         secondLyr = secondMonitor->lyrWidget();
         secondMonitor->show();
@@ -1720,6 +1812,9 @@ void MainWindow::setEngLang()
 
     QString path = QApplication::applicationDirPath() + "/languages/en.qm";
 
+    if (!QFileInfo::exists(path))
+        path = ":/languages/en.qm";
+
     if (translator.load(path)) {
         QApplication::installTranslator(&translator);
         QApplication::processEvents();
@@ -1728,11 +1823,12 @@ void MainWindow::setEngLang()
     }
 }
 
-void MainWindow::showCheckUpdateDialog()
+void MainWindow::changeEvent(QEvent *event)
 {
-    #ifdef _WIN32
-    win_sparkle_check_update_with_ui();
-    #endif
+    if (event->type() == QEvent::LanguageChange) {
+        ui->retranslateUi(this);
+    }
+    QMainWindow::changeEvent(event);
 }
 
 void MainWindow::showAboutDialog()
@@ -1753,9 +1849,6 @@ void MainWindow::onPositiomTimerTimeOut()
 {
     int tick = player->positionTick();
     ui->sliderPosition->setValue(tick);
-    #ifdef _WIN32
-    taskbarButton->progress()->setValue(tick);
-    #endif
     onPlayerPositionMSChanged(player->positionMs());
     ui->rhmWidget->setCurrentBeat( player->currentBeat() );
 }
@@ -1797,9 +1890,6 @@ void MainWindow::onSliderPositionReleased()
         return;
     }
 
-    #ifdef _WIN32
-    taskbarButton->progress()->setValue(ui->sliderPosition->value());
-    #endif
 
     player->setPositionTick(ui->sliderPosition->value());
     lyrWidget->setSeekPositionCursor(ui->sliderPosition->value());
@@ -1847,70 +1937,6 @@ void MainWindow::onSliderVolumeValueChanged(int value)
     if (this->width() < 1160 && ui->chMix->isVisible()) {
         ui->lcdTime->hide();
     }
-}
-
-void MainWindow::switchMedleyLyrics()
-{
-    lyrWidget->hide();
-    lyrWidget->switchToLyricsTemp();
-    lyrWidget->setSeekPositionCursor(player->positionTick());
-    lyrWidget->show();
-}
-
-void MainWindow::switchMedleyLyrics2()
-{
-    if (secondLyr != nullptr) {
-        secondLyr->hide();
-        secondLyr->switchToLyricsTemp();
-        secondLyr->setSeekPositionCursor(player->positionTick());
-        secondLyr->show();
-    }
-}
-
-void MainWindow::onNextMedleyStarted()
-{
-    int index = playingIndex + 1;
-
-    playingSong = *playlist[index];
-
-    if (remove_playlist && playlist.size() > 0) {
-        delete playlist.takeAt(index);
-        ui->playlistWidget->removeRow(index);
-        playingIndex = -1;
-    }
-
-    positionTimer->stop();
-
-    onPlayerDurationTickChanged(player->durationTick());
-    onPlayerDurationMSChanged(player->durationMs());
-
-    #ifdef _WIN32
-    taskbarButton->progress()->setValue(0);
-    taskbarButton->progress()->setMaximum(player->durationTick());
-    taskbarButton->progress()->resume();
-    taskbarButton->progress()->show();
-    #endif
-
-    ui->rhmWidget->setBeat(MidiHelper::calculateBeats(player->midiFile()), player->beatCount());
-
-    positionTimer->start();
-
-    ui->frameSearch->hide();
-    ui->playlistWidget->hide();
-    ui->chMix->hide();
-    ui->expandChMix->hide();
-
-    // SongDetail
-    ui->songDetail->setDetail(&playingSong);
-    ui->songDetail->adjustSize();
-    ui->songDetail->show();
-    timer2->start(songDetail_timeout);
-}
-
-void MainWindow::onNextMedleyAfterStarted()
-{
-    if (playlist.size() > 0)
-        loadNextMedley(playlist[playingIndex + 1]);
 }
 
 void MainWindow::onPlayerThreadFinished()
@@ -2008,39 +2034,39 @@ void MainWindow::sendDrumPads(QKeyEvent *key, bool noteOn)
     switch (key->key()) {
         case DrumPadsKey::bassDrum:
             e.setData1(36);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::snare:
             e.setData1(38);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::hihatClose:
             e.setData1(42);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::hihatOpen:
             e.setData1(46);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::cowbell:
             e.setData1(56);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::tambourine:
             e.setData1(54);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::tom1:
             e.setData1(50);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::tom2:
             e.setData1(48);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         case DrumPadsKey::crashCymbal:
             e.setData1(49);
-            player->sendEvent(e);
+            player->sendEvent(&e);
             break;
         default:
             break;
@@ -2054,7 +2080,7 @@ void MainWindow::savePlaylist()
 
     QString fileName = QFileDialog::getSaveFileName(this, tr("บันทึกรายการเล่น"),
                                                     Utils::LAST_OPEN_DIR,
-                                                    HANDY_PLAYLIST_FILTER_TEXT);
+                                                    LYRICBOX_PLAYLIST_FILTER_TEXT);
 
     if (fileName == "")
         return;
@@ -2072,7 +2098,7 @@ void MainWindow::loadPlaylist()
 {
     QString fileName = QFileDialog::getOpenFileName(this, tr("เปิดรายการเล่น"),
                                                     Utils::LAST_OPEN_DIR,
-                                                    HANDY_PLAYLIST_FILTER_TEXT);
+                                                    LYRICBOX_PLAYLIST_FILTER_TEXT);
 
     if (fileName == "")
         return;

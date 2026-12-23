@@ -2,7 +2,7 @@
 #define MIDIHELPER_H
 
 #include <QObject>
-#include <bass.h>
+#include "Midi/BassTypes.h"
 
 class MidiFile;
 enum class InstrumentType;
@@ -85,11 +85,6 @@ enum class InstrumentType
     SmallCupShapedCymbals,
     ThaiChap,
     PercussionEtc,
-
-    VSTi1,
-    VSTi2,
-    VSTi3,
-    VSTi4,
 
     BusGroup1,
     BusGroup2,

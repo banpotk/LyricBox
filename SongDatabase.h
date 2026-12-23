@@ -24,7 +24,7 @@ class SongDatabase : public QThread
 {
     Q_OBJECT
 public:
-    SongDatabase();
+    explicit SongDatabase(const QString &databaseFilePath = QString());
     ~SongDatabase();
 
     bool isNewVersion();
@@ -50,6 +50,27 @@ public:
     QString hnkPath() { return _hnkPath; }
     void setHNKPath(const QString &p) { _hnkPath = p; }
 
+    // โฟลเดอร์แยกต่อชนิดไฟล์เพลง: ถ้ายังไม่ตั้งค่าแยก (ว่าง) จะใช้โฟลเดอร์ HNK เดิมแทน
+    // เพื่อให้คลังเพลงเดิมที่รวมทุกชนิดไว้ในโฟลเดอร์เดียวยังใช้งานได้โดยไม่ต้องตั้งค่าใหม่
+    QString emkPath() { return _emkPath.isEmpty() ? _hnkPath : _emkPath; }
+    void setEMKPath(const QString &p) { _emkPath = p; }
+    QString smdPath() { return _smdPath.isEmpty() ? _hnkPath : _smdPath; }
+    void setSMDPath(const QString &p) { _smdPath = p; }
+    QString mkkPath() { return _mkkPath.isEmpty() ? _hnkPath : _mkkPath; }
+    void setMKKPath(const QString &p) { _mkkPath = p; }
+
+    // โฟลเดอร์ฐานตามชนิดเพลง (ใช้ตอนเล่นเพลง/ลบไฟล์ออกจากที่เก็บ)
+    QString archivePath(const QString &songType)
+    {
+        if (songType == "EMK") return emkPath();
+        if (songType == "SMD") return smdPath();
+        if (songType == "MKK") return mkkPath();
+        return _hnkPath;
+    }
+
+    // จำกัดการอัปเดตครั้งถัดไปให้เฉพาะชนิดนี้ (ว่าง = ทุกชนิด)
+    void setUpdateOnlyType(const QString &type) { _onlyUpdateType = type; }
+
     QString karPath() { return _karPath; }
     void setKarPath(const QString &p) { _karPath = p; }
 
@@ -58,6 +79,7 @@ public:
 
 public slots:
     bool insertNCN(const QString &ncnPath, const QString &songId, const QString &midFilePath);
+    // Import HNK or EMK from the shared HNK directory.
     bool insertHNK(const QString &hnkPath, const QString &songId, const QString &hnkFilePath);
     bool insertKAR(const QString &karPath, const QString &songId, const QString &karFilePath, const QString &fileName);
 
@@ -66,7 +88,7 @@ public slots:
     Song* search(const QString &s);
     Song* searchNext();
     Song* searchPrevious();
-
+    void clearSong();
     bool removeCurrentSong(bool removeFromStorage = false);
 
 signals:
@@ -78,19 +100,28 @@ protected:
     void run();
 
 private:
-    void createIndex();
+    bool insertNCN(QSqlDatabase &database, const QString &ncnPath, const QString &songId, const QString &midFilePath);
+    bool insertHNK(QSqlDatabase &database, const QString &hnkPath, const QString &songId, const QString &hnkFilePath);
+    bool insertKAR(QSqlDatabase &database, const QString &karPath, const QString &songId, const QString &karFilePath, const QString &fileName);
+
+    void createIndex(QSqlDatabase &database);
     void dropIndex();
 
 private:
     QSqlDatabase db;
+    QString _databaseFilePath;
     Song *song;
     SearchType searchType;
 
     QString _searchText = "";
 
     UpdateType upType = UpdateType::UpdateAll;
+    QString _onlyUpdateType = "";   // ว่าง = อัปเดตทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้นในรอบถัดไป
     QString _ncnPath = "";
     QString _hnkPath = "";
+    QString _emkPath = "";
+    QString _smdPath = "";
+    QString _mkkPath = "";
     QString _karPath = "";
 
 

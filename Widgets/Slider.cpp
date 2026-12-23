@@ -9,7 +9,7 @@ SliderHandle::SliderHandle(QWidget *parent) : QFrame(parent)
 
 }
 
-void SliderHandle::paintEvent(QPaintEvent *event)
+void SliderHandle::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -128,7 +128,7 @@ void Slider::mouseDoubleClickEvent(QMouseEvent *event)
 void Slider::wheelEvent(QWheelEvent *event)
 {
     int lv = sLv;
-    if (event->delta() > 0) { // up
+    if (event->angleDelta().y() > 0) { // up
         lv += sChangStep;
     }
     else {
@@ -161,7 +161,7 @@ void Slider::mousePressEvent(QMouseEvent *event)
 
     int abslv = abs(sMaxLv-sMinLv);
 
-    int lv = abslv - (abslv * event->y() / height());
+    int lv = abslv - (abslv * static_cast<int>(event->position().y()) / height());
     lv = lv + sMinLv;
 
     if (lv > sMaxLv)
@@ -185,7 +185,7 @@ void Slider::mouseMoveEvent(QMouseEvent *event)
 
     int abslv = abs(sMaxLv-sMinLv);
 
-    int lv = abslv - (abslv * event->y() / height());
+    int lv = abslv - (abslv * static_cast<int>(event->position().y()) / height());
     lv = lv + sMinLv;
 
     if (lv > sMaxLv)
@@ -208,7 +208,7 @@ void Slider::resizeEvent(QResizeEvent *event)
     moveHandle();
 }
 
-void Slider::paintEvent(QPaintEvent *event)
+void Slider::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
 

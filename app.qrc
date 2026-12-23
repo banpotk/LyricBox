@@ -1,6 +1,6 @@
 <RCC>
     <qresource prefix="/">
         <file>update-database.sql</file>
-        <file>dsa_pub.pem</file>
+        <file>languages/en.qm</file>
     </qresource>
 </RCC>

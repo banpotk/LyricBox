@@ -1,6 +1,6 @@
 #include "Equalizer31BandFX.h"
 
-#include <bass_fx.h>
+#include <cmath>
 
 Equalizer31BandFX::Equalizer31BandFX(DWORD stream, int priority) :FX(priority)
 {
@@ -59,31 +59,6 @@ void Equalizer31BandFX::on()
 
     if (stream == 0)
         return;
-
-    // -------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_PEAKEQ, priority);
-
-    BASS_BFX_PEAKEQ eq;
-    eq.fQ = 0;
-    eq.fBandwidth = 0.3333f;
-    eq.lChannel = BASS_BFX_CHANALL;
-
-    float eqfreq[31] = { 20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160,
-                         200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
-                         2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000 };
-
-    int i = 0;
-    for (auto const& x : fxGain)
-    {
-        eq.lBand = i;
-        eq.fCenter = eqfreq[i];
-        eq.fGain = x.second;
-
-        BASS_FXSetParameters(fx, &eq);
-
-        i++;
-    }
 }
 
 void Equalizer31BandFX::off()
@@ -95,12 +70,6 @@ void Equalizer31BandFX::off()
 
     if (stream == 0)
         return;
-
-    //========================
-
-    BASS_ChannelRemoveFX(stream, fx);
-
-    fx = 0;
 }
 
 std::map<EQFrequency31Range, float> Equalizer31BandFX::gain()
@@ -127,14 +96,6 @@ void Equalizer31BandFX::setGain(EQFrequency31Range freq, float gain)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_PEAKEQ eq;
-    eq.lBand = static_cast<int>(freq);
-    if (BASS_FXGetParameters(fx, &eq))
-    {
-        eq.fGain = g;
-        BASS_FXSetParameters(fx, &eq);
-    }
 }
 
 void Equalizer31BandFX::resetGain()
@@ -199,4 +160,43 @@ void Equalizer31BandFX::setBypass(bool b)
 void Equalizer31BandFX::reset()
 {
     this->resetGain();
+}
+
+// ISO 1/3-octave centre frequencies (31 bands, ascending = fxGain map order).
+static const double EQ31_FREQ[31] = {
+    20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500,
+    630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000,
+    10000, 12500, 16000, 20000 };
+
+void Equalizer31BandFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    for (int i = 0; i < LX_BANDS; i++) { mApplied[i] = 1e9f; mBands[i].reset(); }
+    applyLinuxParams();
+}
+
+void Equalizer31BandFX::applyLinuxParams()
+{
+    // 1/3-octave graphic EQ -> Q ~= 4.318. Recompute only bands whose gain moved.
+    const double Q = 4.318;
+    int i = 0;
+    for (auto const &x : fxGain) {          // map iterates in ascending-frequency order
+        float g = x.second;
+        if (i < LX_BANDS && g != mApplied[i]) {
+            mBands[i].setPeaking(mSr, EQ31_FREQ[i], g, Q);
+            mApplied[i] = g;
+        }
+        i++;
+    }
+}
+
+void Equalizer31BandFX::processBlock(float *left, float *right, int len)
+{
+    applyLinuxParams();
+    int i = 0;
+    for (auto const &x : fxGain) {
+        if (i < LX_BANDS && std::fabs(x.second) >= 0.05f)  // skip flat bands (identity)
+            mBands[i].process(left, right, len);
+        i++;
+    }
 }

@@ -7,7 +7,7 @@ CustomFXList::CustomFXList(QWidget *parent) : QListWidget(parent)
 
 }
 
-void CustomFXList::enterEvent(QEvent *event)
+void CustomFXList::enterEvent(QEnterEvent *event)
 {
     QListWidget::enterEvent(event);
     this->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);

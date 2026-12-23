@@ -81,7 +81,7 @@ void MapSoundfontDialog::showInstSoundfontsMenu(const QPoint &pos)
     QMenu menu(this);
     QSignalMapper signalMapper;
     createSoundfontsListMenu(&menu, &signalMapper);
-    connect(&signalMapper, SIGNAL(mapped(int)), this, SLOT(setMapSoundfontsIndex(int)));
+    connect(&signalMapper, SIGNAL(mappedInt(int)), this, SLOT(setMapSoundfontsIndex(int)));
 
     menu.exec(ui->tableInst->mapToGlobal(pos));
 }
@@ -96,7 +96,7 @@ void MapSoundfontDialog::showDrumSoundfontsMenu(const QPoint &pos)
     QMenu menu(this);
     QSignalMapper signalMapper;
     createSoundfontsListMenu(&menu, &signalMapper);
-    connect(&signalMapper, SIGNAL(mapped(int)), this, SLOT(setMapSoundfontsIndex(int)));
+    connect(&signalMapper, SIGNAL(mappedInt(int)), this, SLOT(setMapSoundfontsIndex(int)));
 
     menu.exec(ui->tableDrum->mapToGlobal(pos));
 }
@@ -136,7 +136,7 @@ void MapSoundfontDialog::setMapSoundfontsIndex(int sfIndex)
         sfKey = sfKey + QString::number(presetsIndex);
         drKey = drKey + QString::number(presetsIndex);
     }
-    QSettings settings(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    QSettings settings(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
     settings.setValue(sfKey, QVariant::fromValue(synth->getMapSoundfontIndex(presetsIndex)));
     settings.setValue(drKey, QVariant::fromValue(synth->getDrumMapSfIndex(presetsIndex)));
 }

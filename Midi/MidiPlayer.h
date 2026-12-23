@@ -28,10 +28,8 @@ public:
     static bool isSnareNumber(int num);
     static bool isBassInstrument(int ints);
 
-    MidiSequencer *midiSequencer() { return _midiSeq; }
-    MidiSequencer *midiSequencerTemp() { return _midiSeqTemp; }
-    MidiSynthesizer *midiSynthesizer() { return _midiSynth; }
-    Channel *midiChannel() { return _midiChannels; }
+    MidiSynthesizer* midiSynthesizer() { return _midiSynth; }
+    Channel* midiChannel() { return _midiChannels; }
     int midiOutPortNumber() { return _midiPortNum; }
     int midiInPortNumber() { return _midiPortInNum; }
     int volume() { return _volume; }
@@ -44,7 +42,10 @@ public:
     bool isLockSnare()  { return _lockSnare; }
     bool isLockBass()   { return _lockBass; }
 
-    MidiFile *midiFile();
+    MidiFile* midiFile();
+
+    MidiSequencer *midiSequencer() { return _midiSeq; }
+    MidiSequencer *midiSequencerTemp() { return _midiSeqTemp; }
     MidiFile *midiFileTemp();
 
     bool isUsedMidiSynthesizer();
@@ -100,26 +101,24 @@ public:
     void unloadNextMedley();
 
 public slots:
-    void sendEvent(MidiEvent e);
+    void sendEvent(MidiEvent *e);
 
 signals:
     void loaded();
     void finished();
-    void sendedEvent(MidiEvent e);
-    void bpmChanged(int bpm);
     void nextMedleyStarted();
     void nextMedleyAfterStarted();
+    void sendedEvent(MidiEvent *e);
+    void bpmChanged(int bpm);
 
 private slots:
     void onSeqFinished();
     void onSeqBpmChanged(int bpm);
 
 private:
-    void sendEventToDevices(MidiEvent evt);
+    void sendEventToDevices(MidiEvent *e);
     void sendAllNotesOff(int ch);
     void sendAllNotesOff();
-    void sendAllSoundOff(int ch);
-    void sendAllSoundOff();
     void sendResetAllControllers(int ch);
     void sendResetAllControllers();
 
@@ -142,8 +141,6 @@ private:
     int                 _medleyBPM = 120;
     bool                _useMedley = false;
     bool                _useSolo = false;
-
-    QString _medleyId = "";
 
     MidiEvent   _tempEvent, _midiInEvent;
     MidiEvent*  _playingEventPtr = nullptr;

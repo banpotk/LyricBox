@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QPropertyAnimation>
+#include <QEnterEvent>
 
 class SwitchButton : public QWidget
 {
@@ -31,7 +32,7 @@ signals:
     void userSwitchChanged(bool switchOn);
 
 protected:
-    void enterEvent(QEvent *event);
+    void enterEvent(QEnterEvent *event);
     void mouseReleaseEvent(QMouseEvent *event);
     void paintEvent(QPaintEvent *event);
 

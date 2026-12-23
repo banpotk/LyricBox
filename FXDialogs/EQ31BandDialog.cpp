@@ -37,8 +37,8 @@ EQ31BandDialog::EQ31BandDialog(QWidget *parent, Equalizer31BandFX *fx) :
         signalMouseDoubleClick->setMapping(slider, i);
     }
 
-    connect(signalLevelMapper, SIGNAL(mapped(int)), this, SLOT(setGian(int)));
-    connect(signalMouseDoubleClick, SIGNAL(mapped(int)), this, SLOT(resetGian(int)));
+    connect(signalLevelMapper, SIGNAL(mappedInt(int)), this, SLOT(setGian(int)));
+    connect(signalMouseDoubleClick, SIGNAL(mappedInt(int)), this, SLOT(resetGian(int)));
 }
 
 EQ31BandDialog::~EQ31BandDialog()

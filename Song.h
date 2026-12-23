@@ -58,8 +58,11 @@ private:
     QString sLyrics;
     QString sPath;
 
-    int     sCutStartBar;
-    int     sCutEndBar;
+    // Medley cut points (bars trimmed from head / tail), defaults match the
+    // original HandyKaraoke behaviour: play from the first bar, trim 1 bar
+    // at the tail.
+    int     sCutStartBar = 0;
+    int     sCutEndBar = 1;
 };
 
 #endif // SONG_H

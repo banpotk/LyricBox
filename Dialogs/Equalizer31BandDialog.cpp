@@ -153,9 +153,9 @@ void Equalizer31BandDialog::mapSlider()
         i++;
     }
 
-    connect(signalLevelMapper, SIGNAL(mapped(int)), this, SLOT(onSliderLevelChanged(int)));
-    connect(signalUserLevelMapper, SIGNAL(mapped(int)), this, SLOT(onSliderUserLevelChanged(int)));
-    connect(signalMouseDoubleClick, SIGNAL(mapped(int)), this, SLOT(onSliderMouseDoubleClicked(int)));
+    connect(signalLevelMapper, SIGNAL(mappedInt(int)), this, SLOT(onSliderLevelChanged(int)));
+    connect(signalUserLevelMapper, SIGNAL(mappedInt(int)), this, SLOT(onSliderUserLevelChanged(int)));
+    connect(signalMouseDoubleClick, SIGNAL(mappedInt(int)), this, SLOT(onSliderMouseDoubleClicked(int)));
 }
 
 void Equalizer31BandDialog::onBtnSwitchUserSwitchChanged(bool switchOn)

@@ -13,7 +13,7 @@ void PlaybackButton::setIconFiles(const QString &icoOne, const QString &icoTwo)
     setIcon(QIcon(icoOne));
 }
 
-void PlaybackButton::enterEvent(QEvent *)
+void PlaybackButton::enterEvent(QEnterEvent *)
 {
     setIcon(QIcon(icons[1]));
 }

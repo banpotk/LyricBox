@@ -3,6 +3,8 @@
 
 #include "FX.h"
 
+#include "Midi/DelayLine.h"
+
 enum class WaveformType
 {
     Triangle = 0,
@@ -60,6 +62,13 @@ public:
     void setStreamHandle(DWORD stream);
     void setBypass(bool b);
     void reset();
+
+    void processBlock(float *left, float *right, int len) override;
+    void setSampleRate(double sampleRate) override;
+private:
+    DelayLine mChL, mChR;
+    double mSr = 44100.0;
+    double mLfoPhase = 0.0;
 };
 
 #endif // CHORUSFX_H

@@ -1,5 +1,7 @@
 #include "ReverbFX.h"
 
+#include <cmath>
+
 ReverbFX::ReverbFX(DWORD stream, int priority) :FX(priority)
 {
     this->stream = stream;
@@ -22,18 +24,6 @@ void ReverbFX::on()
 
     if (stream == 0)
         return;
-
-    // --------------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_DX8_REVERB, priority);
-
-    BASS_DX8_REVERB rv;
-    rv.fInGain = fInGain;
-    rv.fReverbMix = fReverbMix;
-    rv.fReverbTime = fReverbTime;
-    rv.fHighFreqRTRatio = fHighFreqRTRatio;
-
-    BASS_FXSetParameters(fx, &rv);
 }
 
 void ReverbFX::off()
@@ -45,10 +35,6 @@ void ReverbFX::off()
 
     if (stream == 0)
         return;
-
-    // ------------------------------------
-
-    BASS_ChannelRemoveFX(stream, fx);
 }
 
 void ReverbFX::setInGain(float ig)
@@ -62,13 +48,6 @@ void ReverbFX::setInGain(float ig)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_REVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fInGain = fInGain;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void ReverbFX::setReverbMix(float rm)
@@ -82,13 +61,6 @@ void ReverbFX::setReverbMix(float rm)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_REVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fReverbMix = fReverbMix;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void ReverbFX::setReverbTime(float rt)
@@ -102,13 +74,6 @@ void ReverbFX::setReverbTime(float rt)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_REVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fReverbTime = fReverbTime;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 void ReverbFX::setHighFreqRTRatio(float hf)
@@ -122,13 +87,6 @@ void ReverbFX::setHighFreqRTRatio(float hf)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_REVERB rv;
-    if (BASS_FXGetParameters(fx, &rv))
-    {
-        rv.fHighFreqRTRatio = fHighFreqRTRatio;
-        BASS_FXSetParameters(fx, &rv);
-    }
 }
 
 QList<float> ReverbFX::params()
@@ -180,4 +138,30 @@ void ReverbFX::reset()
     setReverbMix(0.0f);
     setReverbTime(1000.0f);
     setHighFreqRTRatio(0.001f);
+}
+
+// Map the BASS DX8 reverb parameters onto Freeverb's room/damp/wet/dry model.
+void ReverbFX::applyLinuxParams()
+{
+    float inGainLin = std::pow(10.0f, fInGain / 20.0f);      // dB (<=0) -> linear <=1
+    float wetLin    = std::pow(10.0f, fReverbMix / 20.0f);   // reverb level, linear <=1
+    float room = fReverbTime / 3000.0f;                      // longer time -> bigger room
+    if (room > 1.0f) room = 1.0f; else if (room < 0.0f) room = 0.0f;
+    float damp = 1.0f - fHighFreqRTRatio;                    // low HF ratio -> more damping
+    if (damp > 1.0f) damp = 1.0f; else if (damp < 0.0f) damp = 0.0f;
+    float wet = wetLin * inGainLin * (1.0f / 3.0f);          // 0 dB -> Freeverb's "full" wet
+    mVerb.setParams(room, damp, wet, 0.5f /*dry=unity*/, 1.0f /*width*/);
+}
+
+void ReverbFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    mVerb.setSampleRate(sampleRate);
+    applyLinuxParams();
+}
+
+void ReverbFX::processBlock(float *left, float *right, int len)
+{
+    applyLinuxParams();   // pick up live param changes (cheap)
+    mVerb.process(left, right, len);
 }

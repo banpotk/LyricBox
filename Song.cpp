@@ -12,12 +12,11 @@ Song::Song(QObject *parent) : QObject(parent)
     sSongType   = "";
     sLyrics     = "";
     sPath       = "";
-
     sCutStartBar = 0;
     sCutEndBar   = 1;
 }
 
-Song::Song(const Song &s)
+Song::Song(const Song &s) : QObject()
 {
     sId         = s.sId;
     sName       = s.sName;
@@ -29,7 +28,6 @@ Song::Song(const Song &s)
     sSongType   = s.sSongType;
     sLyrics     = s.sLyrics;
     sPath       = s.sPath;
-
     sCutStartBar = s.sCutStartBar;
     sCutEndBar   = s.sCutEndBar;
 }
@@ -46,7 +44,6 @@ Song &Song::operator =(const Song &s)
     sSongType   = s.sSongType;
     sLyrics     = s.sLyrics;
     sPath       = s.sPath;
-
     sCutStartBar = s.sCutStartBar;
     sCutEndBar   = s.sCutEndBar;
 

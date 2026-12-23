@@ -1,5 +1,7 @@
 #include "Equalizer15BandFX.h"
 
+#include <cmath>
+
 Equalizer15BandFX::Equalizer15BandFX(DWORD stream, int priority) :FX(priority)
 {
     this->stream = stream;
@@ -41,30 +43,6 @@ void Equalizer15BandFX::on()
 
     if (stream == 0)
         return;
-
-    // -------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_BFX_PEAKEQ, priority);
-
-    BASS_BFX_PEAKEQ eq;
-    eq.fQ = 0;
-    eq.fBandwidth = 0.66666666666f;
-    eq.lChannel = BASS_BFX_CHANALL;
-
-    float eqfreq[15] = { 25, 40, 63, 100, 160, 250, 400, 630, 1000,
-                         1600, 2500, 4000, 6300, 10000, 16000};
-
-    int i = 0;
-    for (auto const& x : fxGain)
-    {
-        eq.lBand = i;
-        eq.fCenter = eqfreq[i];
-        eq.fGain = x.second;
-
-        BASS_FXSetParameters(fx, &eq);
-
-        i++;
-    }
 }
 
 void Equalizer15BandFX::off()
@@ -76,12 +54,6 @@ void Equalizer15BandFX::off()
 
     if (stream == 0)
         return;
-    //========================
-
-
-    BASS_ChannelRemoveFX(stream, fx);
-
-    fx = 0;
 }
 
 std::map<EQFrequency15Range, float> Equalizer15BandFX::gain()
@@ -108,14 +80,6 @@ void Equalizer15BandFX::setGain(EQFrequency15Range freq, float gain)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_BFX_PEAKEQ eq;
-    eq.lBand = static_cast<int>(freq);
-    if (BASS_FXGetParameters(fx, &eq))
-    {
-        eq.fGain = g;
-        BASS_FXSetParameters(fx, &eq);
-    }
 }
 
 void Equalizer15BandFX::resetGain()
@@ -180,4 +144,40 @@ void Equalizer15BandFX::setBypass(bool b)
 void Equalizer15BandFX::reset()
 {
     this->resetGain();
+}
+
+// 2/3-octave centre frequencies (15 bands, ascending = fxGain map order).
+static const double EQ15_FREQ[15] = {
+    25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000 };
+
+void Equalizer15BandFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    for (int i = 0; i < LX_BANDS; i++) { mApplied[i] = 1e9f; mBands[i].reset(); }
+    applyLinuxParams();
+}
+
+void Equalizer15BandFX::applyLinuxParams()
+{
+    const double Q = 2.145;    // 2/3-octave graphic EQ
+    int i = 0;
+    for (auto const &x : fxGain) {
+        float g = x.second;
+        if (i < LX_BANDS && g != mApplied[i]) {
+            mBands[i].setPeaking(mSr, EQ15_FREQ[i], g, Q);
+            mApplied[i] = g;
+        }
+        i++;
+    }
+}
+
+void Equalizer15BandFX::processBlock(float *left, float *right, int len)
+{
+    applyLinuxParams();
+    int i = 0;
+    for (auto const &x : fxGain) {
+        if (i < LX_BANDS && std::fabs(x.second) >= 0.05f)
+            mBands[i].process(left, right, len);
+        i++;
+    }
 }

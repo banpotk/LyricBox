@@ -8,6 +8,7 @@
 
 #include "MidiFile.h"
 
+
 class MidiSequencer : public QThread
 {
     Q_OBJECT
@@ -51,7 +52,8 @@ public slots:
 
 signals:
     void bpmChanged(int bpm);
-    void playingEvent(MidiEvent e);
+    void playingEvent(MidiEvent *e);
+    void finished();
 
 protected:
     void run();
@@ -80,8 +82,11 @@ private:
 
     int _startTick = 0;
     int _endTick = 0;
-    int _endEventIndex = 0;
+
+    // Sentinel event inserted at _endTick for medley segment end; owned by
+    // _midi (deleted with its event list), removed before reuse/reload.
     MidiEvent *_endEvent = nullptr;
+    int _endEventIndex = 0;
 
     QWaitCondition _waitCondition;
     QMutex _mutex;

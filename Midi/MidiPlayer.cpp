@@ -2,10 +2,6 @@
 
 #include <QtMath>
 
-#ifdef _WIN32
-#include <windows.h>
-#include <mmsystem.h>
-#endif
 
 
 MidiPlayer::MidiPlayer(QObject *parent) : QObject(parent)
@@ -23,9 +19,10 @@ MidiPlayer::MidiPlayer(QObject *parent) : QObject(parent)
 MidiPlayer::~MidiPlayer()
 {
     delete _midiSeq;
-
-    if (_midiSeqTemp != nullptr)
+    if (_midiSeqTemp != nullptr) {
+        _midiSeqTemp->stop();
         delete _midiSeqTemp;
+    }
 
     for (MidiOut *out : _midiOuts.values()) {
         if (out) {
@@ -41,21 +38,10 @@ QStringList MidiPlayer::midiDevices()
 {
     QStringList outName;
 
-    #ifdef _WIN32
-    UINT outCount = midiOutGetNumDevs();
-    for (UINT i=0; i<outCount; i++)
-    {
-        MIDIOUTCAPS outCaps;
-        if (midiOutGetDevCaps(i, &outCaps, sizeof(MIDIOUTCAPS))  != MMSYSERR_NOERROR)
-            continue;
-        outName.append(QString::fromStdWString(outCaps.szPname));
-    }
-    #else
     MidiOut o;
-    for (int i=0; i<o.getPortCount(); i++) {
+    for (unsigned int i=0; i<o.getPortCount(); i++) {
         outName.append(QString::fromStdString(o.getPortName(i)));
     }
-    #endif
 
     return outName;
 }
@@ -64,21 +50,10 @@ QStringList MidiPlayer::midiInDevices()
 {
     QStringList inName;
 
-    #ifdef _WIN32
-    UINT inCount = midiInGetNumDevs();
-    for (UINT i=0; i<inCount; i++)
-    {
-        MIDIINCAPS inCaps;
-        if (midiInGetDevCaps(i, &inCaps, sizeof(MIDIINCAPS))  != MMSYSERR_NOERROR)
-            continue;
-        inName.append(QString::fromStdWString(inCaps.szPname));
-    }
-    #else
     RtMidiIn in;
-    for (int i=0; i<in.getPortCount(); i++) {
+    for (unsigned int i=0; i<in.getPortCount(); i++) {
         inName.append(QString::fromStdString(in.getPortName(i)));
     }
-    #endif
 
     return inName;
 }
@@ -272,8 +247,8 @@ bool MidiPlayer::load(const QString &file, bool seekFileChunkID)
     _midiSeq->deleteLater();
     _midiSeq = new MidiSequencer();
 
-    connect(_midiSeq, SIGNAL(playingEvent(MidiEvent)),
-            this, SLOT(sendEvent(MidiEvent)), Qt::DirectConnection);
+    connect(_midiSeq, SIGNAL(playingEvent(MidiEvent*)),
+            this, SLOT(sendEvent(MidiEvent*)), Qt::DirectConnection);
     connect(_midiSeq, SIGNAL(bpmChanged(int)),
             this, SLOT(onSeqBpmChanged(int)), Qt::DirectConnection);
     connect(_midiSeq, SIGNAL(finished()),
@@ -318,8 +293,8 @@ void MidiPlayer::play()
         } else {
             ev.setData1(0);
         }
-        sendEvent(ev);
-        emit sendedEvent(ev);
+        sendEvent(&ev);
+        emit sendedEvent(&ev);
     }
     _midiSeq->start();
 }
@@ -366,7 +341,7 @@ void MidiPlayer::setVolume(int ch, int v)
     // when lock ch volume ch info is not set
     _midiChannels[ch].setVolume(vl);
 
-    sendEvent(evt);
+    sendEvent(&evt);
 }
 
 void MidiPlayer::setInstrument(int ch, int i)
@@ -450,7 +425,7 @@ void MidiPlayer::setPan(int ch, int v)
     evt.setData1(10);
     evt.setData2(vl);
 
-    sendEvent(evt);
+    sendEvent(&evt);
 }
 
 void MidiPlayer::setReverb(int ch, int v)
@@ -469,7 +444,7 @@ void MidiPlayer::setReverb(int ch, int v)
     evt.setData1(91);
     evt.setData2(vl);
 
-    sendEvent(evt);
+    sendEvent(&evt);
 }
 
 void MidiPlayer::setChorus(int ch, int v)
@@ -488,7 +463,7 @@ void MidiPlayer::setChorus(int ch, int v)
     evt.setData1(93);
     evt.setData2(vl);
 
-    sendEvent(evt);
+    sendEvent(&evt);
 }
 
 void MidiPlayer::setLockVolume(int ch, bool lock)
@@ -535,8 +510,8 @@ void MidiPlayer::setLockDrum(bool lock, int number)
         ev.setEventType(MidiEventType::ProgramChange);
         ev.setChannel(9);
         ev.setData1(number);
-        sendEvent(ev);
-        emit sendedEvent(ev);
+        sendEvent(&ev);
+        emit sendedEvent(&ev);
     }
 }
 
@@ -572,8 +547,8 @@ void MidiPlayer::setLockBass(bool lock, int number)
             ev.setEventType(MidiEventType::ProgramChange);
             ev.setChannel(i);
             ev.setData1(number);
-            sendEvent(ev);
-            emit sendedEvent(ev);
+            sendEvent(&ev);
+            emit sendedEvent(&ev);
         }
     }
 }
@@ -635,7 +610,7 @@ void MidiPlayer::setMapChannelOutput(int ch, int port)
 void MidiPlayer::receiveMidiIn(std::vector<unsigned char> *message)
 {
     _midiInEvent.setMessage(message);
-    this->sendEvent(_midiInEvent);
+    this->sendEvent(&_midiInEvent);
 }
 
 void MidiPlayer::setUseMedley(bool use)
@@ -644,9 +619,6 @@ void MidiPlayer::setUseMedley(bool use)
         return;
 
     _useMedley = use;
-
-    if (!_useMedley)
-        _medleyId = "";
 }
 
 void MidiPlayer::setMedleyBPM(int bpm)
@@ -655,6 +627,28 @@ void MidiPlayer::setMedleyBPM(int bpm)
         return;
 
     _medleyBPM = bpm;
+}
+
+void MidiPlayer::sendEvent(MidiEvent *e)
+{
+    _playingEventPtr = e;
+
+    if (e->eventType() == MidiEventType::Controller
+        || e->eventType() == MidiEventType::ProgramChange) {
+        sendEventToDevices(e);
+    } else {
+        if (_midiChannels[e->channel()].isMute() == false) {
+            if (_useSolo) {
+                if (_midiChannels[e->channel()].isSolo()) {
+                    sendEventToDevices(e);
+                }
+            } else {
+                sendEventToDevices(e);
+            }
+        }
+    }
+
+    emit sendedEvent(_playingEventPtr);
 }
 
 bool MidiPlayer::loadNextMedley(const QString &file, int cutStartBar, int cutEndBar, int midiSpeed, int transpose)
@@ -689,28 +683,6 @@ void MidiPlayer::unloadNextMedley()
     }
 }
 
-void MidiPlayer::sendEvent(MidiEvent e)
-{
-    _playingEventPtr = &e;
-
-    if (e.eventType() == MidiEventType::Controller
-        || e.eventType() == MidiEventType::ProgramChange) {
-        sendEventToDevices(e);
-    } else {
-        if (_midiChannels[e.channel()].isMute() == false) {
-            if (_useSolo) {
-                if (_midiChannels[e.channel()].isSolo()) {
-                    sendEventToDevices(e);
-                }
-            } else {
-                sendEventToDevices(e);
-            }
-        }
-    }
-
-    emit sendedEvent(*_playingEventPtr);
-}
-
 void MidiPlayer::onSeqFinished()
 {
     if (_useMedley) {
@@ -719,8 +691,8 @@ void MidiPlayer::onSeqFinished()
             _midiSeq = _midiSeqTemp;
             _midiSeqTemp = nullptr;
 
-            connect(_midiSeq, SIGNAL(playingEvent(MidiEvent)),
-                    this, SLOT(sendEvent(MidiEvent)), Qt::DirectConnection);
+            connect(_midiSeq, SIGNAL(playingEvent(MidiEvent*)),
+                    this, SLOT(sendEvent(MidiEvent*)), Qt::DirectConnection);
             connect(_midiSeq, SIGNAL(bpmChanged(int)),
                     this, SLOT(onSeqBpmChanged(int)), Qt::DirectConnection);
             connect(_midiSeq, SIGNAL(finished()),
@@ -747,9 +719,8 @@ void MidiPlayer::onSeqBpmChanged(int bpm)
     emit bpmChanged(bpm);
 }
 
-void MidiPlayer::sendEventToDevices(MidiEvent evt)
+void MidiPlayer::sendEventToDevices(MidiEvent *e)
 {
-    MidiEvent *e = &evt;
     int ch = e->channel();
 
     switch (e->eventType()) {
@@ -872,22 +843,6 @@ void MidiPlayer::sendAllNotesOff()
     }
 }
 
-void MidiPlayer::sendAllSoundOff(int ch)
-{
-    if (_midiChannels[ch].port() == -1) {
-        _midiSynth->sendController(ch, 120, 0);
-    } else {
-        _midiOuts[_midiChannels[ch].port()]->sendController(ch, 120, 0);
-    }
-}
-
-void MidiPlayer::sendAllSoundOff()
-{
-    for (int i=0; i<16; i++) {
-        this->sendAllSoundOff(i);
-    }
-}
-
 void MidiPlayer::sendResetAllControllers(int ch)
 {
     if (_midiChannels[ch].port() == -1) {
@@ -946,7 +901,7 @@ void MidiPlayer::calculateUsedPort()
     }
 }
 
-void midiIncallback(double deltatime, std::vector<unsigned char> *message, void *userData)
+void midiIncallback(double, std::vector<unsigned char> *message, void *userData)
 {
     if (message->size() < 2)
         return;

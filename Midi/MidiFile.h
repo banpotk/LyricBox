@@ -32,11 +32,22 @@ public:
     DivisionType divisionType() { return fDivision; }
 
     QString lyrics() { return fLyrics; }
+    QString texts() { return fTexts; }
     QVector<long> lyricsCursor() { return fLyricscursor; }
+
+    // When true, only the first tempo event is used for the whole file
+    // (medley playback keeps one constant tempo per song segment).
+    bool isSingleTempo();
+    void setSingleTempo(bool single);
+
+    void insertEvent(int index, MidiEvent *event);
+    MidiEvent *takeEvent(int index);
+    MidiEvent *takeEvent(MidiEvent *event);
 
     QVector<MidiEvent*> events() { return fEvents; }
     QVector<MidiEvent*> tempoEvents() { return fTempoEvents; }
     QVector<MidiEvent*> lyricsEvents() { return fLyricsEvents; }
+    QVector<MidiEvent*> textEvents() { return fTextEvents; }
     QVector<MidiEvent*> controllerEvents() { return fControllerEvents; }
     QVector<MidiEvent*> programChangeEvents() { return fProgramChangeEvents; }
     QVector<MidiEvent*> timeSignatureEvents() { return fTimeSignatureEvents; }
@@ -52,16 +63,9 @@ public:
     uint32_t tickFromTimeMs(long msTime, int bpmSpeed = 0);
     uint32_t tickFromBeat(float beat);
     uint32_t tickFromBar(int barNumber);
-    int      barFromTick(uint32_t tick);
+    int barFromTick(uint32_t tick);
 
     int barCount();
-
-    bool isSingleTempo();
-    void setSingleTempo(bool single);
-
-    void insertEvent(int index, MidiEvent *event);
-    MidiEvent *takeEvent(int index);
-    MidiEvent *takeEvent(MidiEvent *event);
 
     static int firstBpm(const QString &file);
     static int firstBpm(QFile *in);
@@ -73,11 +77,13 @@ private:
     DivisionType fDivision;
 
     QString fLyrics;
+    QString fTexts;
     QVector<long> fLyricscursor;
 
     QVector<MidiEvent*> fEvents;
     QVector<MidiEvent*> fTempoEvents;
     QVector<MidiEvent*> fLyricsEvents;
+    QVector<MidiEvent*> fTextEvents;
     QVector<MidiEvent*> fControllerEvents;
     QVector<MidiEvent*> fProgramChangeEvents;
     QVector<MidiEvent*> fTimeSignatureEvents;

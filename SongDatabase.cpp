@@ -1,33 +1,63 @@
 #include "SongDatabase.h"
 
 #include "Midi/MidiFile.h"
+
+#if __has_include("Midi/HNKFile.h")
 #include "Midi/HNKFile.h"
+#define have_hnk 1
+#else
+#define have_hnk 0
+#endif
+#if __has_include("Midi/EMKFile.h")
+#include "Midi/EMKFile.h"
+#define have_emk 1
+#else
+#define have_emk 0
+#endif
+#if __has_include("Midi/SMDFile.h")
+#include "Midi/SMDFile.h"
+#define have_smd 1
+#else
+#define have_smd 0
+#endif
+#if __has_include("Midi/MKKFile.h")
+#include "Midi/MKKFile.h"
+#define have_mkk 1
+#else
+#define have_mkk 0
+#endif
+
 #include "Config.h"
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
+#include <QSet>
 #include <QSqlQuery>
 #include <QTextStream>
+#include <QRegularExpression>
+#include "Utils.h"
 
 
-SongDatabase::SongDatabase()
+SongDatabase::SongDatabase(const QString &databaseFilePath)
 {
+    _databaseFilePath = databaseFilePath.isEmpty() ? DATABASE_FILE_PATH : databaseFilePath;
     song = new Song();
     searchType = SearchType::ByAll;
 
     bool hasDb = false;
 
-    if (QFile::exists(Config::DATABASE_FILE_PATH)) {
+    if (QFile::exists(_databaseFilePath)) {
         hasDb = true;
     } else {
-        QDir dir(Config::DATABASE_DIR_PATH);
+        QDir dir(QFileInfo(_databaseFilePath).absolutePath());
         if (!dir.exists())
-            dir.mkpath(Config::DATABASE_DIR_PATH);
+            dir.mkpath(dir.absolutePath());
     }
 
     db = QSqlDatabase::addDatabase("QSQLITE");
-    db.setDatabaseName(Config::DATABASE_FILE_PATH);
+    db.setDatabaseName(_databaseFilePath);
 
     if (db.open()) {
 
@@ -59,7 +89,7 @@ SongDatabase::SongDatabase()
             query.finish();
             query.clear();
 
-            createIndex();
+            createIndex(db);
         }
         db.close();
     }
@@ -88,7 +118,8 @@ bool SongDatabase::isNewVersion()
 void SongDatabase::updateToNewVersion()
 {
     QFile file(":/update-database.sql");
-    file.open(QIODevice::ReadOnly);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
 
     QTextStream in(&file);
     QString sqlString = in.readAll();
@@ -200,10 +231,27 @@ void SongDatabase::setUpdateType(UpdateType type)
 
 bool SongDatabase::insertNCN(const QString &ncnPath, const QString &songId, const QString &midFilePath)
 {
-    QString id = songId;
+    return insertNCN(db, ncnPath, songId, midFilePath);
+}
 
-    QString curFilePath = getCurFilePath(midFilePath);
-    QString lyrFilePath = getLyrFilePath(midFilePath);
+bool SongDatabase::insertNCN(QSqlDatabase &database, const QString &ncnPath, const QString &songId, const QString &midFilePath)
+{
+    int c = 0;
+    QString id = songId;
+    QSqlQuery q(database);
+    q.prepare("SELECT Count(*) FROM songs WHERE songtype = 'NCN' AND id = ?");
+    q.bindValue(0,id);
+    q.exec();
+    if (q.next()) {
+        c = q.value(0).toInt();
+    }
+    q.finish();
+    q.clear();
+
+    if (c == 0 )
+    {
+        QString curFilePath = getCurFilePath(midFilePath);
+        QString lyrFilePath = getLyrFilePath(midFilePath);
 
     if (curFilePath == "" || lyrFilePath == "")
         return false;
@@ -219,8 +267,8 @@ bool SongDatabase::insertNCN(const QString &ncnPath, const QString &songId, cons
     if (!file.open(QFile::ReadOnly))
         return false;
 
-    QTextStream textStream(&file);
-    textStream.setCodec("TIS-620");
+    QString decoded = Utils::tis620ToUnicode(file.readAll());
+    QTextStream textStream(&decoded, QIODevice::ReadOnly);
 
     QString name = textStream.readLine();
     QString artist = textStream.readLine();
@@ -240,7 +288,7 @@ bool SongDatabase::insertNCN(const QString &ncnPath, const QString &songId, cons
     path = path.replace(ncnPath, "");
 
     // Insert to database
-    QSqlQuery query(db);
+    QSqlQuery query(database);
     query.prepare("INSERT INTO songs VALUES "
                   "(?, ?, ?, ?, ?, ?, ?, ?);");
     query.bindValue(0, id);
@@ -255,28 +303,104 @@ bool SongDatabase::insertNCN(const QString &ncnPath, const QString &songId, cons
     query.exec();
     query.finish();
     query.clear();
-
+    }
     return true;
 }
 
 bool SongDatabase::insertHNK(const QString &hnkPath, const QString &songId, const QString &hnkFilePath)
 {
-    QString id = songId;
+    return insertHNK(db, hnkPath, songId, hnkFilePath);
+}
 
-    int bpm = HNKFile::bpm(hnkFilePath);
-    if (bpm == 0)
+bool SongDatabase::insertHNK(QSqlDatabase &database, const QString &hnkPath, const QString &songId, const QString &hnkFilePath)
+{
+#if have_hnk || have_emk || have_smd || have_mkk
+    // EMK/SMD/MKK songs share the HNK directory/table, but retain their own
+    // song type so archives with the same ID can coexist and play correctly.
+    const QString suffix = QFileInfo(hnkFilePath).suffix().toLower();
+    const QString type = suffix == "emk" ? "EMK"
+                       : suffix == "smd" ? "SMD"
+                       : suffix == "mkk" ? "MKK" : "HNK";
+    if (suffix != "hnk" && suffix != "emk" && suffix != "smd" && suffix != "mkk")
         return false;
 
-    // Read Lyrics
-    QByteArray lyrData = HNKFile::lyrData(hnkFilePath);
+    int c = 0;
+    QString id = songId;
+    QSqlQuery q(database);
+    q.prepare("SELECT Count(*) FROM songs WHERE songtype = ? AND id = ?");
+    q.bindValue(0, type);
+    q.bindValue(1, id);
+    if (!q.exec())
+        return false;
+    if (q.next()) {
+        c = q.value(0).toInt();
+    }
+    q.finish();
+    q.clear();
 
-    QTextStream textStream(&lyrData);
-    textStream.setCodec("TIS-620");
+    if (c == 0 )
+    {
+
+    QFile archive(hnkFilePath);
+    if (!archive.open(QIODevice::ReadOnly))
+        return false;
+
+    int bpm = 0;
+    QByteArray lyrData;
+#if have_hnk
+    if (type == "HNK") {
+        bpm = HNKFile::bpm(&archive);
+        lyrData = HNKFile::lyrData(&archive);
+        // CUR ของบางไฟล์ HNK มีขนาดเลขคี่ (เช่น 11372): ไบต์สุดท้ายถูกข้ามตอนอ่านค่าเคอร์เซอร์
+        // ถือว่าใช้ได้ ไม่ปฏิเสธการลงทะเบียนเพราะเหตุนี้ (ตรวจแค่ว่า MIDI/cursor อ่านได้จริง)
+        const QByteArray midi = HNKFile::midData(&archive);
+        const QByteArray cursor = HNKFile::curData(&archive);
+        if (!midi.startsWith("MThd") || cursor.isEmpty())
+            return false;
+    }
+#endif
+#if have_emk
+    if (type == "EMK") {
+        bpm = EMKFile::bpm(&archive);
+        lyrData = EMKFile::lyrData(&archive);
+        // Do not index an archive whose MIDI/cursor payload cannot be read.
+        const QByteArray midi = EMKFile::midData(&archive);
+        const QByteArray cursor = EMKFile::curData(&archive);
+        if (!midi.startsWith("MThd") || cursor.isEmpty() || cursor.size() % 2 != 0)
+            return false;
+    }
+#endif
+#if have_smd
+    if (type == "SMD") {
+        bpm = SMDFile::bpm(&archive);
+        lyrData = SMDFile::lyrData(&archive);
+        // Do not index an archive whose MIDI/cursor payload cannot be read.
+        const QByteArray midi = SMDFile::midData(&archive);
+        const QByteArray cursor = SMDFile::curData(&archive);
+        if (!midi.startsWith("MThd") || cursor.isEmpty() || cursor.size() % 2 != 0)
+            return false;
+    }
+#endif
+#if have_mkk
+    if (type == "MKK") {
+        bpm = MKKFile::bpm(&archive);
+        lyrData = MKKFile::lyrData(&archive);
+        // Do not index an archive whose MIDI/cursor payload cannot be read.
+        const QByteArray midi = MKKFile::midData(&archive);
+        const QByteArray cursor = MKKFile::curData(&archive);
+        if (!midi.startsWith("MThd") || cursor.isEmpty() || cursor.size() % 2 != 0)
+            return false;
+    }
+#endif
+    if (bpm <= 0 || lyrData.isEmpty())
+        return false;
+
+    QString decoded = Utils::tis620ToUnicode(lyrData);
+    QTextStream textStream(&decoded, QIODevice::ReadOnly);
 
     QString name = textStream.readLine();
     QString artist = textStream.readLine();
     QString key = textStream.readLine();
-    QString type = "HNK";
 
     textStream.readLine();
 
@@ -285,11 +409,10 @@ bool SongDatabase::insertHNK(const QString &hnkPath, const QString &songId, cons
     lyr += textStream.readLine() + " ";
     lyr += textStream.readLine();
 
-    QString path = hnkFilePath;
-    path = path.replace(hnkPath, "");
+    QString path = "/" + QDir(hnkPath).relativeFilePath(hnkFilePath);
 
     // Insert to database
-    QSqlQuery query(db);
+    QSqlQuery query(database);
     query.prepare("INSERT INTO songs VALUES "
                   "(?, ?, ?, ?, ?, ?, ?, ?);");
     query.bindValue(0, id);
@@ -301,16 +424,42 @@ bool SongDatabase::insertHNK(const QString &hnkPath, const QString &songId, cons
     query.bindValue(6, lyr);
     query.bindValue(7, path);
 
-    query.exec();
+    if (!query.exec())
+        return false;
     query.finish();
     query.clear();
-
+    }
     return true;
+#else
+    Q_UNUSED(database)
+    Q_UNUSED(hnkPath)
+    Q_UNUSED(songId)
+    Q_UNUSED(hnkFilePath)
+    return false;
+#endif
 }
 
 bool SongDatabase::insertKAR(const QString &karPath, const QString &songId, const QString &karFilePath, const QString &fileName)
 {
+    return insertKAR(db, karPath, songId, karFilePath, fileName);
+}
+
+bool SongDatabase::insertKAR(QSqlDatabase &database, const QString &karPath, const QString &songId, const QString &karFilePath, const QString &fileName)
+{
+    int c = 0;
     QString id = songId;
+    QSqlQuery q(database);
+    q.prepare("SELECT Count(*) FROM songs WHERE songtype = 'KAR' AND id = ?");
+    q.bindValue(0,id);
+    q.exec();
+    if (q.next()) {
+        c = q.value(0).toInt();
+    }
+    q.finish();
+    q.clear();
+
+    if (c == 0 )
+    {
 
     MidiFile mid;
     if (!mid.read(karFilePath))
@@ -327,7 +476,19 @@ bool SongDatabase::insertKAR(const QString &karPath, const QString &songId, cons
     path = path.replace(karPath, "");
 
     QString lyr = "";
-    QStringList lyrics = mid.lyrics().split(QRegExp("\n|\r\n|\r"));
+    QString artist = "";
+    
+    QStringList texts = mid.texts().split(QRegularExpression("@T"));
+    QStringList lyrics = mid.lyrics().split(QRegularExpression("\n|\r\n|\r"));
+    QString key = "";
+
+    if (texts.size() > 1)
+    {
+	    name = texts[1];
+	    if (texts.size() >2 )
+			artist = texts[2];
+    }
+
     if (lyrics.size() > 0)
         lyr += lyrics[0] + " ";
     if (lyrics.size() > 1)
@@ -337,12 +498,12 @@ bool SongDatabase::insertKAR(const QString &karPath, const QString &songId, cons
     if (lyrics.size() > 3)
         lyr += lyrics[3];
 
-    QSqlQuery query(db);
+    QSqlQuery query(database);
     query.prepare("INSERT INTO songs VALUES "
                   "(?, ?, ?, ?, ?, ?, ?, ?);");
     query.bindValue(0, id);
     query.bindValue(1, name);
-    query.bindValue(2, "");
+    query.bindValue(2, artist);
     query.bindValue(3, "");
     query.bindValue(4, bpm);
     query.bindValue(5, type);
@@ -352,7 +513,7 @@ bool SongDatabase::insertKAR(const QString &karPath, const QString &songId, cons
     query.exec();
     query.finish();
     query.clear();
-
+    }
     return true;
 }
 
@@ -402,13 +563,13 @@ Song *SongDatabase::search(const QString &s)
 
     switch (searchType) {
     case SearchType::ByAll:
-        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? AND songtype != 'KAR' ORDER BY id LIMIT 1) "
+        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? ORDER BY id LIMIT 1) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype != 'KAR' ORDER BY name LIMIT 1) "
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name LIMIT 1) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? AND songtype != 'KAR' ORDER BY artist LIMIT 1) "
+              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? ORDER BY artist LIMIT 1) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype = 'KAR' ORDER BY name LIMIT 1) "
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name LIMIT 1) "
               "LIMIT 1";
         break;
     case SearchType::ById:
@@ -454,13 +615,13 @@ Song *SongDatabase::searchNext()
 
     switch (searchType) {
     case SearchType::ByAll:
-        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? AND songtype != 'KAR' ORDER BY id, name, artist) "
+        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? ORDER BY id, name, artist) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype != 'KAR' ORDER BY name, artist, id) "
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name, artist, id) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? AND songtype != 'KAR' ORDER BY artist, name, id) "
+              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? ORDER BY artist, name, id) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype = 'KAR' ORDER BY name, artist, id) ";
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name, artist, id) ";
         break;
     case SearchType::ById:
         sql = "SELECT * FROM songs WHERE id LIKE ? "
@@ -505,13 +666,13 @@ Song *SongDatabase::searchPrevious()
 
     switch (searchType) {
     case SearchType::ByAll:
-        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? AND songtype != 'KAR' ORDER BY id, name, artist) "
+        sql = "SELECT * FROM (SELECT * FROM songs WHERE id LIKE ? ORDER BY id, name, artist) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype != 'KAR' ORDER BY name, artist, id) "
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name, artist, id) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? AND songtype != 'KAR' ORDER BY artist, name, id) "
+              "SELECT * FROM (SELECT * FROM songs WHERE artist LIKE ? ORDER BY artist, name, id) "
               "UNION ALL "
-              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? AND songtype = 'KAR' ORDER BY name, artist, id) ";
+              "SELECT * FROM (SELECT * FROM songs WHERE name LIKE ? ORDER BY name, artist, id) ";
         break;
     case SearchType::ById:
         sql = "SELECT * FROM songs WHERE id LIKE ? "
@@ -586,12 +747,15 @@ bool SongDatabase::removeCurrentSong(bool removeFromStorage)
            f.setFileName(lyrFilePath);
            f.remove();
        }
-       else if (song->songType() == "HNK")
+#if have_hnk || have_emk || have_smd || have_mkk
+       else if (song->songType() == "HNK" || song->songType() == "EMK"
+             || song->songType() == "SMD" || song->songType() == "MKK")
        {
-           QString path = _hnkPath + song->path();
+           QString path = archivePath(song->songType()) + song->path();
            QFile f(path);
            f.remove();
        }
+#endif
        else if (song->songType() == "KAR")
        {
            QString path = _karPath + song->path();
@@ -603,13 +767,60 @@ bool SongDatabase::removeCurrentSong(bool removeFromStorage)
    return true;
 }
 
+void SongDatabase::clearSong()
+{
+
+    QSqlQuery q(db);
+    q.exec("DELETE FROM songs");
+    q.exec("vacuum");
+    q.finish();
+    q.clear();
+    db.transaction();
+    dropIndex();
+    db.commit();
+
+}
+
 void SongDatabase::run()
 {
-    if (!db.isOpen()) {
+    const QString only = _onlyUpdateType;   // ว่าง = ทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้น (ปุ่มอัปเดตแยกชนิดใน Settings)
+    auto wanted = [&only](const char *type) { return only.isEmpty() || only == type; };
+
+    // โฟลเดอร์ของแต่ละชนิดไฟล์เพลง (ชนิดที่ยังไม่แยกโฟลเดอร์จะได้โฟลเดอร์ HNK ผ่าน getter)
+    struct ArchiveDir { const char *type; QString path; QString filter; };
+    QList<ArchiveDir> archives;
+#if have_hnk
+    archives.push_back({ "HNK", _hnkPath, "*.hnk" });
+#endif
+#if have_emk
+    archives.push_back({ "EMK", emkPath(), "*.emk" });
+#endif
+#if have_smd
+    archives.push_back({ "SMD", smdPath(), "*.smd" });
+#endif
+#if have_mkk
+    archives.push_back({ "MKK", mkkPath(), "*.mkk" });
+#endif
+
+    const bool hasNCN = wanted("NCN") && isNCNPath(_ncnPath);
+    const bool hasKAR = wanted("KAR") && !_karPath.isEmpty() && QDir(_karPath).exists();
+    bool hasArchives = false;
+    for (const ArchiveDir &a : archives)
+        if (wanted(a.type) && !a.path.isEmpty() && QDir(a.path).exists())
+            hasArchives = true;
+
+    if (!hasNCN && !hasKAR && !hasArchives) {
         return;
     }
 
-    if (!isNCNPath(_ncnPath)) {
+    const QString connectionName = QStringLiteral("SongDatabaseImport_%1")
+        .arg(reinterpret_cast<quintptr>(this), 0, 16);
+    QSqlDatabase workerDb = QSqlDatabase::addDatabase("QSQLITE", connectionName);
+    workerDb.setDatabaseName(_databaseFilePath);
+
+    if (!workerDb.open()) {
+        workerDb = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connectionName);
         return;
     }
 
@@ -617,26 +828,27 @@ void SongDatabase::run()
 
     // Count mid file in NCN
     QDir dir(_ncnPath + "/Song");
-    QDir hnkDir(_hnkPath);
     QDir karDir(_karPath);
 
     QDirIterator iter1(dir.path() ,QStringList() << "*.mid" << "*.MID",
                     QDir::Files, QDirIterator::Subdirectories);
-    while (iter1.hasNext()) {
+    while (hasNCN && iter1.hasNext()) {
         iter1.next();
         count++;
     }
-
-    QDirIterator iter2(hnkDir.path() ,QStringList() << "*.hnk" << "*.HNK",
-                    QDir::Files, QDirIterator::Subdirectories);
-    while (iter2.hasNext()) {
-        iter2.next();
-        count++;
+    for (const ArchiveDir &a : archives) {
+        if (!wanted(a.type) || a.path.isEmpty() || !QDir(a.path).exists())
+            continue;
+        QDirIterator it(a.path, QStringList() << a.filter,
+                        QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            it.next();
+            count++;
+        }
     }
-
     QDirIterator iter3(karDir.path() ,QStringList() << "*.kar" << "*.KAR" << "*.mid" << "*.MID",
                     QDir::Files, QDirIterator::Subdirectories);
-    while (iter3.hasNext()) {
+    while (hasKAR && iter3.hasNext()) {
         iter3.next();
         count++;
     }
@@ -646,106 +858,178 @@ void SongDatabase::run()
 
     upTing = true;
 
-    QSqlQuery q(db);
-    q.exec("DELETE FROM songs");
-    q.exec("vacuum");
-    q.finish();
-    q.clear();
+    // ขั้นที่ 1: ดึงรายการเพลงเดิมของแต่ละชนิดเข้า RAM ครั้งเดียวก่อนเริ่มบันทึก
+    // (เดิมเทียบซ้ำด้วย SELECT รายไฟล์ ทำให้รอบอัปเดตช้าเมื่อมีเพลงในฐานข้อมูลจำนวนมาก)
+    QHash<QString, QSet<QString>> existingByType;
+    auto loadExistingKeys = [&existingByType, &workerDb](const char *type) {
+        QSet<QString> keys;
+        QSqlQuery q(workerDb);
+        q.prepare("SELECT id FROM songs WHERE songtype = ?");
+        q.bindValue(0, type);
+        if (q.exec()) {
+            while (q.next())
+                keys.insert(q.value(0).toString().toUpper());
+        }
+        existingByType[type] = keys;
+    };
+    if (wanted("NCN"))
+        loadExistingKeys("NCN");
+    for (const ArchiveDir &a : archives)
+        if (wanted(a.type))
+            loadExistingKeys(a.type);
+    if (wanted("KAR"))
+        loadExistingKeys("KAR");
 
-    db.transaction();
+    // ขั้นที่ 4: บันทึกทั้งหมดในทรานแซกชันเดียวและ commit เพียงครั้งเดียวท้ายรอบ
+    workerDb.transaction();
 
-    dropIndex();
+    // ความคืบหน้าแบ่งเป็นครึ่งแรกช่วงสแกนโฟลเดอร์ และครึ่งหลังช่วงอ่าน+บันทึกไฟล์ใหม่
+    // (เดิมสแกนจบหลอดก็เต็ม 100% ทั้งที่ช่วงบันทึกซึ่งนานกว่ายังไม่ได้เริ่ม)
+    const int totalFiles = count;
+    int scanned = 0;
+    [[maybe_unused]] int erCount = 0;
+    auto emitScanProgress = [&]() { emit updatePositionChanged(scanned / 2); };
 
+    // ขั้นที่ 2-3 (NCN): สแกนโฟลเดอร์ เทียบกับรายการใน RAM คัดตัวซ้ำออก เก็บเฉพาะของใหม่
+    QList<QPair<QString, QString>> newNcnSongs;
+    {
+        QDirIterator it(dir.path() ,QStringList() << "*.mid" << "*.MID",
+                         QDir::Files, QDirIterator::Subdirectories);
+        while (hasNCN && it.hasNext()) {
+            it.next();
+            scanned++;
+            emitScanProgress();
+            emit updateSongNameChanged(it.fileName());
 
-    // Update NCN
-    int i = 0;
-    int erCount = 0;
-    QDirIterator it(dir.path() ,QStringList() << "*.mid" << "*.MID",
-                     QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-
-        it.next();
-
-        i++;
-        emit updatePositionChanged(i);
-        emit updateSongNameChanged(it.fileName());
-
-        QString id = it.fileName().section(".", 0, 0);
-
-        bool result = insertNCN(_ncnPath, id, it.filePath());
-
-        if (!result)
-            erCount ++;
+            QString id = it.fileName().section(".", 0, 0);
+            const QString key = id.toUpper();
+            QSet<QString> &existing = existingByType["NCN"];
+            if (!existing.contains(key)) {
+                existing.insert(key);   // กันรายการซ้ำภายในโฟลเดอร์รอบเดียวกันด้วย
+                newNcnSongs.append({ id, it.filePath() });
+            }
+        }
     }
 
+    // ขั้นที่ 2-3 (archives): สแกนแยกตามชนิดจากโฟลเดอร์ของชนิดนั้น
+    struct ArchiveNew { const ArchiveDir *dir; QList<QPair<QString, QString>> songs; };
+    QList<ArchiveNew> newArchives;
+    for (const ArchiveDir &a : archives) {
+        if (!wanted(a.type) || a.path.isEmpty() || !QDir(a.path).exists())
+            continue;
+        ArchiveNew entry{ &a, {} };
+        QDirIterator it(a.path, QStringList() << a.filter,
+                        QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            it.next();
+            scanned++;
+            emitScanProgress();
+            emit updateSongNameChanged(it.fileName());
 
-    // Update HNK
-    QDirIterator it2(hnkDir.path() ,QStringList() << "*.hnk" << "*.HNK",
-                     QDir::Files, QDirIterator::Subdirectories);
-    while (it2.hasNext()) {
-
-        it2.next();
-
-        i++;
-        emit updatePositionChanged(i);
-        emit updateSongNameChanged(it2.fileName());
-
-        QString hnkId = it2.fileName().section(".", 0, 0);
-
-        bool result = insertHNK(_hnkPath, hnkId, it2.filePath());
-
-        if (!result)
-            erCount ++;
+            QString id = it.fileName().section(".", 0, 0);
+            const QString key = id.toUpper();
+            QSet<QString> &existing = existingByType[a.type];
+            if (!existing.contains(key)) {
+                existing.insert(key);
+                entry.songs.append({ id, it.filePath() });
+            }
+        }
+        newArchives.append(entry);
     }
 
-    // Update KAR
-    QDirIterator it3(karDir.path() ,QStringList() << "*.kar" << "*.KAR" << "*.mid" << "*.MID",
-                     QDir::Files, QDirIterator::Subdirectories);
-    while (it3.hasNext()) {
+    // ขั้นที่ 2-3 (KAR)
+    struct KarSong { QString id; QString path; QString fileName; };
+    QList<KarSong> newKarSongs;
+    {
+        QDirIterator it3(karDir.path() ,QStringList() << "*.kar" << "*.KAR" << "*.mid" << "*.MID",
+                         QDir::Files, QDirIterator::Subdirectories);
+        while (hasKAR && it3.hasNext()) {
+            it3.next();
+            scanned++;
+            emitScanProgress();
+            emit updateSongNameChanged(it3.fileName());
 
-        it3.next();
-
-        i++;
-        emit updatePositionChanged(i);
-        emit updateSongNameChanged(it3.fileName());
-
-        QString karId = "-------";
-
-        bool result = insertKAR(_karPath, karId, it3.filePath(), it3.fileName());
-
-        if (!result)
-            erCount ++;
+            QString karId = it3.fileName().section(".", 0, 0);
+            const QString key = karId.toUpper();
+            QSet<QString> &existing = existingByType["KAR"];
+            if (!existing.contains(key)) {
+                existing.insert(key);
+                newKarSongs.append({ karId, it3.filePath(), it3.fileName() });
+            }
+        }
     }
 
+    // บันทึกเฉพาะรายการใหม่: insert* อ่านไฟล์จริงเพื่อตรวจข้อมูลก่อนบันทึก (ช่วงครึ่งหลังของหลอดความคืบหน้า)
+    int newTotal = newNcnSongs.size() + newKarSongs.size();
+    for (const auto &e : newArchives)
+        newTotal += e.songs.size();
+    int inserted = 0;
+    auto emitInsertProgress = [&]() {
+        const int half = totalFiles / 2;
+        emit updatePositionChanged(newTotal > 0
+            ? half + (int)((qint64)inserted * (totalFiles - half) / newTotal)
+            : half);
+    };
+    emitInsertProgress();
 
-    db.commit();
+    for (const auto &song : newNcnSongs) {
+        emit updateSongNameChanged(QFileInfo(song.second).fileName());
+        if (!insertNCN(workerDb, _ncnPath, song.first, song.second))
+            erCount++;
+        inserted++;
+        emitInsertProgress();
+    }
+    for (const auto &e : newArchives) {
+        for (const auto &song : e.songs) {
+            emit updateSongNameChanged(QFileInfo(song.second).fileName());
+            if (!insertHNK(workerDb, e.dir->path, song.first, song.second))
+                erCount++;
+            inserted++;
+            emitInsertProgress();
+        }
+    }
+    for (const auto &song : newKarSongs) {
+        emit updateSongNameChanged(song.fileName);
+        if (!insertKAR(workerDb, _karPath, song.id, song.path, song.fileName))
+            erCount++;
+        inserted++;
+        emitInsertProgress();
+    }
+    emit updatePositionChanged(totalFiles);
 
-    createIndex();
+    workerDb.commit();
+
+    createIndex(workerDb);
 
     upTing = false;
+
+    workerDb.close();
+    workerDb = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connectionName);
 }
 
-void SongDatabase::createIndex()
+
+void SongDatabase::createIndex(QSqlDatabase &database)
 {
-    QSqlQuery query(db);
+    QSqlQuery query(database);
     QString sql;
 
-    sql = "CREATE INDEX id_idx ON songs(id); ";
+    sql = "CREATE INDEX IF NOT EXISTS id_idx ON songs(id); ";
     query.exec(sql);
     query.finish();
     query.clear();
 
-    sql = "CREATE INDEX name_idx ON songs(name); ";
+    sql = "CREATE INDEX IF NOT EXISTS name_idx ON songs(name); ";
     query.exec(sql);
     query.finish();
     query.clear();
 
-    sql = "CREATE INDEX artist_idx ON songs(artist); ";
+    sql = "CREATE INDEX IF NOT EXISTS artist_idx ON songs(artist); ";
     query.exec(sql);
     query.finish();
     query.clear();
 
-    sql = "CREATE INDEX compound_idx ON songs(id,name,artist); ";
+    sql = "CREATE INDEX IF NOT EXISTS compound_idx ON songs(id,name,artist); ";
     query.exec(sql);
     query.finish();
     query.clear();

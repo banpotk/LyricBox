@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>43</width>
-    <height>110</height>
+    <height>122</height>
    </rect>
   </property>
   <property name="mouseTracking">
@@ -45,7 +45,7 @@ border-radius: 2px;
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <property name="spacing">
-    <number>2</number>
+    <number>0</number>
    </property>
    <property name="leftMargin">
     <number>0</number>
@@ -57,7 +57,7 @@ border-radius: 2px;
     <number>0</number>
    </property>
    <property name="bottomMargin">
-    <number>2</number>
+    <number>0</number>
    </property>
    <item>
     <widget class="ChLabel" name="lbNumber">
@@ -97,13 +97,13 @@ border-radius: 2px;
       <widget class="QPushButton" name="btnMute">
        <property name="minimumSize">
         <size>
-         <width>19</width>
+         <width>29</width>
          <height>17</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>19</width>
+         <width>29</width>
          <height>17</height>
         </size>
        </property>
@@ -119,13 +119,13 @@ border-radius: 2px;
       <widget class="QPushButton" name="btnSolo">
        <property name="minimumSize">
         <size>
-         <width>19</width>
+         <width>29</width>
          <height>17</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>19</width>
+         <width>29</width>
          <height>17</height>
         </size>
        </property>
@@ -141,17 +141,20 @@ border-radius: 2px;
    </item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout">
+     <property name="spacing">
+      <number>0</number>
+     </property>
      <item>
       <widget class="Slider" name="slider">
        <property name="minimumSize">
         <size>
-         <width>19</width>
+         <width>35</width>
          <height>0</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>19</width>
+         <width>35</width>
          <height>16777215</height>
         </size>
        </property>
@@ -167,13 +170,13 @@ border-radius: 2px;
       <widget class="LEDVu" name="vuBar">
        <property name="minimumSize">
         <size>
-         <width>12</width>
+         <width>24</width>
          <height>60</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>12</width>
+         <width>24</width>
          <height>16777215</height>
         </size>
        </property>

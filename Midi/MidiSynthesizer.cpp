@@ -7,11 +7,19 @@
 #include "BASSFX/EchoFX.h"
 #include "BASSFX/Equalizer15BandFX.h"
 #include "BASSFX/ReverbFX.h"
-#include "BASSFX/VSTFX.h"
 
 #include <cstring>
+#include <QDebug>
+#include <QFile>
+#include <QProcess>
+#include "Midi/Lv2Host.h"
+#include "Midi/Lv2Fx.h"
+#include "Midi/LadspaHost.h"
+#include "Midi/LadspaFx.h"
+#include "BASSFX/PluginFX.h"
 
 QMap<int, QString> MidiSynthesizer::outDevices;
+QMap<int, QString> MidiSynthesizer::outDeviceSinks;
 
 MidiSynthesizer::MidiSynthesizer(QObject *parent) : QObject(parent)
 {   
@@ -20,8 +28,8 @@ MidiSynthesizer::MidiSynthesizer(QObject *parent) : QObject(parent)
 
     connect(&timer, SIGNAL(timeout()), this, SLOT(compactSoundfont()));
 
-    // create mixers
-    for (int dv : outDevices.keys())
+    // create mixers (one per output device)
+    for (int i = 0; i < outDevices.size(); ++i)
     {
         MixerHandle mixer;
         mixer.handle = 0;
@@ -47,17 +55,6 @@ MidiSynthesizer::MidiSynthesizer(QObject *parent) : QObject(parent)
         drumSf.append(dSF);
     }
 
-    #ifndef __linux__
-    BASS_VST_INFO vstinfo;
-    for (int i=0; i<4; i++)
-    {
-        mVstiFiles[i] = "";
-        mVstiInfos[i] = vstinfo;
-        mVstiTempProgram[i] = 0;
-        mVstiTempParams[i] = QList<float>();
-        mVstiChunk[i] = QByteArray();
-    }
-    #endif
 
 
     // Map inst
@@ -71,7 +68,6 @@ MidiSynthesizer::MidiSynthesizer(QObject *parent) : QObject(parent)
         im.enable = true;
         im.volume = 50;
         im.bus = -1;
-        im.vsti = -1;
         im.device = 0;
         im.speaker = SpeakerType::Default;
 
@@ -85,6 +81,8 @@ MidiSynthesizer::MidiSynthesizer(QObject *parent) : QObject(parent)
         chInstType[i] = InstrumentType::Piano;
     }
     chInstType[9] = InstrumentType::PercussionEtc;
+
+    fluid = new FluidSynthEngine();
 }
 
 MidiSynthesizer::~MidiSynthesizer()
@@ -94,11 +92,10 @@ MidiSynthesizer::~MidiSynthesizer()
     if (openned)
         close();
 
+    delete fluid;
+    fluid = nullptr;
+
     // Free soundfont
-    for (HSOUNDFONT f : synth_HSOUNDFONT) {
-        BASS_MIDI_FontUnload(f, -1, -1);
-        BASS_MIDI_FontFree(f);
-    }
     synth_HSOUNDFONT.clear();
 
     // free instruments fx
@@ -134,50 +131,33 @@ bool MidiSynthesizer::open()
 
     openned = true;
 
-    DWORD f = useFloat ? BASS_SAMPLE_FLOAT : 0;
-
-    // create mixer, bus
-    for (int i=0; i<mixers.count(); i++)
-    {
-        MixerHandle mixer = mixers[i];
-        mixer.handle = BASS_Mixer_StreamCreate(44100, 8, f);
-        mixer.eq->setStreamHandle(mixer.handle);
-        mixer.reverb->setStreamHandle(mixer.handle);
-        mixer.chorus->setStreamHandle(mixer.handle);
-
-        DWORD device = (i == 0) ? defaultDev : outDevices.keys()[i];
-        BASS_ChannelSetDevice(mixer.handle, device);
-        BASS_ChannelPlay(mixer.handle, false);
-
-        mixers[i] = mixer;
-    }
-
-    // create midi and bus stream
-    for (int i=0; i<HANDLE_STREAM_COUNT; i++)
-    {
+    fluid->open();
+    fluid->setMasterVolume(synth_volume);
+    for (int i = 0; i < HANDLE_STREAM_COUNT; i++) {
         InstrumentType t = static_cast<InstrumentType>(i);
-        handles[t] = createStream(t);
+        fluid->setVolume(t, instMap[t].volume);
+        fluid->setMute(t, instMap[t].mute);
+        fluid->setSolo(t, instMap[t].solo);
+        fluid->setSpeaker(t, instMap[t].speaker);
     }
-
-    // Check device.. volume .. mute.. solo.. bus.. and VST
-    for (int i=0; i<HANDLE_STREAM_COUNT; i++)
-    {
+    // Re-apply bus-group routing for every source bucket (melodic/drum).
+    for (int i = 0; i < HANDLE_BUS_START; i++) {
         InstrumentType t = static_cast<InstrumentType>(i);
-        setDevice(t, instMap[t].device);
-        setVolume(t, instMap[t].volume);
-        setMute(t, instMap[t].mute);
-        setSolo(t, instMap[t].solo);
-        setBusGroup(t, instMap[t].bus);  // speaker will set here
-
-        // Set fx to stream handle
-        for (FX *fx : instMap[t].FXs)
-            fx->setStreamHandle(handles[t]);
+        fluid->setBucketBus(t, instMap[t].bus);
     }
-
-    setSfToStream();
-    setSoundfontPresets(sfPreset);
-    setVolume(synth_volume);
-
+    // Map per-channel device indices to engine output slots (opens extra drivers
+    // only for sinks actually in use); must run before the driver starts.
+    rebuildDeviceRouting();
+    setSoundfontPresets(sfPreset);   // push the per-instrument soundfont map
+    for (int i = 0; i < HANDLE_STREAM_COUNT; i++)
+        pushFxChain(static_cast<InstrumentType>(i));   // sync any pre-existing FX chains
+    if (!mixers.isEmpty()) {                            // master EQ / chorus / reverb
+        std::vector<AudioEffect*> master;
+        master.push_back(static_cast<AudioEffect*>(mixers[0].eq));
+        master.push_back(static_cast<AudioEffect*>(mixers[0].chorus));
+        master.push_back(static_cast<AudioEffect*>(mixers[0].reverb));
+        fluid->setMasterFxChain(master);
+    }
     return true;
 }
 
@@ -186,65 +166,9 @@ void MidiSynthesizer::close()
     if (!openned)
         return;
 
-    // Clear FX
-    for (InstrumentType t : instMap.keys())
-    {
-        if (t >= InstrumentType::BusGroup1)
-            break;
-
-        for (FX *fx : instMap[t].FXs) {
-            fx->setStreamHandle(0);
-        }
-    }
-
-    // clear handles
-    for (InstrumentType t: handles.keys())
-    {
-        if (t >= InstrumentType::BusGroup1)
-            break;
-
-        HSTREAM h = handles[t];
-
-        if (t==InstrumentType::VSTi1 || t==InstrumentType::VSTi2
-         || t==InstrumentType::VSTi3 || t==InstrumentType::VSTi4)
-        {
-            #ifndef __linux__
-            int vIndex = static_cast<int>(t) - HANDLE_VSTI_START;
-            mVstiTempProgram[vIndex] = BASS_VST_GetProgram(h);
-            mVstiTempParams[vIndex] = FX::getVSTParams(h);
-
-            DWORD length = 0;
-            char *chunk = BASS_VST_GetChunk(h, false, &length);
-            mVstiChunk[vIndex] = QByteArray(chunk, length);
-
-            BASS_VST_ChannelFree(h);
-            #endif
-        }
-        else
-            BASS_StreamFree(h);
-
-        handles[t] = 0;
-    }
-
-    // clear mixers fx
-    for (int i=0; i<mixers.count(); i++)
-    {
-        MixerHandle mixer = mixers[i];
-        mixer.eq->setStreamHandle(0);
-        mixer.reverb->setStreamHandle(0);
-        mixer.chorus->setStreamHandle(0);
-
-        BASS_ChannelStop(mixer.handle);
-        BASS_StreamFree(mixer.handle);
-
-        mixer.handle = 0;
-        mixers[i] = mixer;
-    }
-
-    // compact soundfont
-    BASS_MIDI_FontCompact(0);
-
+    fluid->close();
     openned = false;
+    return;
 }
 
 int MidiSynthesizer::defaultDevice()
@@ -254,78 +178,40 @@ int MidiSynthesizer::defaultDevice()
 
 bool MidiSynthesizer::setDefaultDevice(int dv)
 {
-    if (openned)
-    {
-        DWORD mix = mixers[0].handle;
-        BASS_ChannelStop(mix);
-        bool rs = BASS_ChannelSetDevice(mix, dv);
-        BASS_ChannelPlay(mix, false);
-
-        if (rs)
-        {
-            defaultDev = dv;
-            return true;
-        }
-        else
-        {
-            return false;
-        }
-    }
-    else
-    {
-        if (dv < audioDevices().count())
-        {
-            defaultDev = dv;
-            return true;
-        }
-        else
-            return false;
-    }
+    // dv is a 1-based index into audioDevices() (0 = "No sound"). Route the
+    // engine to the matching PulseAudio sink; empty name = default device.
+    if (dv < 0 || dv >= outDeviceSinks.size())
+        return false;
+    defaultDev = dv;
+    // The primary sink (slot 0) is derived from defaultDev, so recompute the
+    // whole device routing rather than just slot 0.
+    if (fluid)
+        rebuildDeviceRouting();
+    return true;
 }
 
 void MidiSynthesizer::setVolume(float vol)
 {
     synth_volume = vol;
-    for (MixerHandle mix : mixers)
-        BASS_ChannelSetAttribute(mix.handle, BASS_ATTRIB_VOL, vol);
+    fluid->setMasterVolume(vol);
+    return;
 }
 
 bool MidiSynthesizer::addSoundfont(const QString &sfFile)
 {
-    #ifdef _WIN32
-    HSOUNDFONT sf = BASS_MIDI_FontInit(sfFile.toStdWString().c_str(), BASS_MIDI_FONT_NOFX);
-    #else
-    HSOUNDFONT sf = BASS_MIDI_FontInit(sfFile.toStdString().c_str(), BASS_MIDI_FONT_NOFX);
-    #endif
-
-    if (!sf)
+    if (!fluid->isOpened())
+        fluid->open();
+    if (!fluid->addSoundfont(sfFile))
         return false;
-
-    this->sfFiles.append(sfFile);
-
-    if (sfLoadAll)
-        BASS_MIDI_FontLoad(sf, -1, -1);
-    BASS_MIDI_FontCompact(sf);
-
-    synth_HSOUNDFONT.push_back(sf);
-
-    if (!openned)
-        return true;
-
-    if (synth_HSOUNDFONT.size() == 1)
-        setSfToStream();
-
+    sfFiles.append(sfFile);
     return true;
 }
 
 void MidiSynthesizer::removeSoundfont(int sfIndex)
 {
-    if (sfIndex < 0 || sfIndex >= synth_HSOUNDFONT.count())
+    if (sfIndex < 0 || sfIndex >= sfFiles.count())
         return;
-
-    HSOUNDFONT sf = synth_HSOUNDFONT.takeAt(sfIndex);
-    BASS_MIDI_FontUnload(sf, -1, -1);
-    BASS_MIDI_FontFree(sf);
+    fluid->removeSoundfont(sfIndex);
     sfFiles.removeAt(sfIndex);
 
     for (int presetIndex = 0; presetIndex < SF_PRESET_COUNT; presetIndex++) {
@@ -354,34 +240,42 @@ void MidiSynthesizer::removeSoundfont(int sfIndex)
 
 void MidiSynthesizer::swapSoundfont(int sfIndex, int toIndex)
 {
-    if (sfIndex < 0 || sfIndex >= synth_HSOUNDFONT.count())
+    // อ้างอิงลำดับจากรายการไฟล์จริง (เดิมเช็คกับ synth_HSOUNDFONT ซึ่งเป็นรายการแฮนเดิลเก่า
+    // ที่ระบบ FluidSynth ไม่เคยเติม ทำให้ฟังก์ชันนี้คืนค่าทันทีและสลับไม่เคยเกิดขึ้นจริง)
+    if (sfIndex < 0 || sfIndex >= sfFiles.count())
         return;
 
-    if (toIndex < 0 || toIndex >= synth_HSOUNDFONT.count())
+    if (toIndex < 0 || toIndex >= sfFiles.count())
         return;
 
-    synth_HSOUNDFONT.swap(sfIndex, toIndex);
-    sfFiles.swap(sfIndex, toIndex);
+    if (sfIndex == toIndex)
+        return;
+
+    sfFiles.swapItemsAt(sfIndex, toIndex);
+
+    // สลับลำดับในเอนจินด้วย: ตัวที่อยู่บนสุด (slot 0) จะกลายเป็นตัวหลักทันที
+    if (fluid)
+        fluid->swapSoundfonts(sfIndex, toIndex);
 
     for (int presetIndex = 0; presetIndex < SF_PRESET_COUNT; presetIndex++) {
         QList<int> instSfMap = instmSf[presetIndex];
         QList<int> drumSfMap = drumSf[presetIndex];
 
+        // ค่า 0 หมายถึง "ใช้ตัวแรกสุด" (บทบาทหลัก) ไม่ผูกกับไฟล์ใดไฟล์หนึ่ง จึงคง 0 ไว้เสมอ
+        // ค่าอื่นสลับตำแหน่งกันตรง ๆ ตามไฟล์ที่ย้าย
+        auto remap = [](int v, int a, int b) {
+            if (v == 0)
+                return 0;
+            if (v == a)
+                return b;
+            if (v == b)
+                return a;
+            return v;
+        };
         for (int i=0; i<instSfMap.count(); i++)
-        {
-            if (instSfMap[i] == 0)
-                continue;
-            if (instSfMap[i] == sfIndex)
-                instSfMap[i] = toIndex;
-        }
-
+            instSfMap[i] = remap(instSfMap[i], sfIndex, toIndex);
         for (int i=0; i<drumSfMap.count(); i++)
-        {
-            if (drumSfMap[i] == 0)
-                continue;
-            if (drumSfMap[i] == sfIndex)
-                drumSfMap[i] = toIndex;
-        }
+            drumSfMap[i] = remap(drumSfMap[i], sfIndex, toIndex);
 
         setMapSoundfontIndex(presetIndex, instSfMap, drumSfMap);
     }
@@ -389,18 +283,20 @@ void MidiSynthesizer::swapSoundfont(int sfIndex, int toIndex)
 
 float MidiSynthesizer::soundfontVolume(int sfIndex)
 {
-    if (sfIndex < 0 || sfIndex >= synth_HSOUNDFONT.count())
-        return -1;
+    // เดิมคืน -1 เสมอ (stub ของระบบ BASS เก่า อ้างรายการแฮนเดิลที่ว่างเปล่า)
+    // ทำให้ค่าที่บันทึกใน Settings เพี้ยนเป็น -100 ทุกครั้ง
+    if (sfIndex < 0 || sfIndex >= sfFiles.count() || !fluid)
+        return 1.0f;
 
-    return BASS_MIDI_FontGetVolume(synth_HSOUNDFONT[sfIndex]);
+    return fluid->soundfontGain(sfIndex);
 }
 
 void MidiSynthesizer::setSoundfontVolume(int sfIndex, float sfvl)
 {
-    if (sfIndex < 0 || sfIndex >= synth_HSOUNDFONT.count())
+    if (sfIndex < 0 || sfIndex >= sfFiles.count())
         return;
-
-    BASS_MIDI_FontSetVolume(synth_HSOUNDFONT[sfIndex], sfvl);
+    fluid->setSoundfontGain(sfIndex, sfvl);
+    return;
 }
 
 void MidiSynthesizer::setLoadAllSoundfont(bool loadAll)
@@ -410,12 +306,6 @@ void MidiSynthesizer::setLoadAllSoundfont(bool loadAll)
 
     sfLoadAll = loadAll;
 
-    for (HSOUNDFONT sf : synth_HSOUNDFONT)
-    {
-        if (sfLoadAll)
-            BASS_MIDI_FontLoad(sf, -1, -1);
-        BASS_MIDI_FontCompact(sf);
-    }
 }
 
 bool MidiSynthesizer::setMapSoundfontIndex(int presetIndex, QList<int> intrumentSfIndex, QList<int> drumSfIndex)
@@ -425,7 +315,9 @@ bool MidiSynthesizer::setMapSoundfontIndex(int presetIndex, QList<int> intrument
     instmSf[presetIndex] = intrumentSfIndex;
     drumSf[presetIndex] = drumSfIndex;
 
-    if (intrumentSfIndex.count() < 128 || synth_HSOUNDFONT.count() == 0 || !openned)
+    int sfCount = sfFiles.count();
+
+    if (intrumentSfIndex.count() < 128 || sfCount == 0 || !openned)
         return false;
 
     if (this->sfPreset == presetIndex) {
@@ -443,65 +335,8 @@ void MidiSynthesizer::setSoundfontPresets(int presetIndex)
 
     this->sfPreset = presetIndex;
 
-    if (synth_HSOUNDFONT.count() == 0 || !openned)
-        return;
-
-    std::vector<BASS_MIDI_FONT> mFonts;
-
-    // check instrument use another sf
-    for (int i=0; i<128; i++)
-    {
-        if (instmSf[presetIndex].at(i) <= 0)
-            continue;
-
-        if (instmSf[presetIndex].at(i) >= synth_HSOUNDFONT.count())
-        {
-            instmSf[presetIndex][i] = 0;
-            continue;
-        }
-
-        BASS_MIDI_FONT font;
-        font.font = synth_HSOUNDFONT.at(instmSf[presetIndex].at(i));
-        font.preset = i;
-        font.bank = 0;
-
-        mFonts.push_back(font);
-    }
-
-    // defaut sf
-    if (synth_HSOUNDFONT.count() > 0) {
-        BASS_MIDI_FONT f;
-        f.font = synth_HSOUNDFONT.at(0);
-        f.preset = -1;
-        f.bank = 0;
-        mFonts.push_back(f);
-    }
-
-    // set to stream
-    for (int i=0; i<HANDLE_MIDI_COUNT-4; i++) {
-        HSTREAM h = handles[static_cast<InstrumentType>(i)];
-        BASS_MIDI_StreamSetFonts(h, mFonts.data(), mFonts.size());
-    }
-
-
-    // check drum sf
-    int startDrum = static_cast<int>(InstrumentType::BassDrum);
-    int li = 0;
-    for (int i=startDrum; i<HANDLE_MIDI_COUNT-4; i++)
-    {
-        if (drumSf[presetIndex].at(li) < 0 || drumSf[presetIndex].at(li) >= synth_HSOUNDFONT.count())
-            drumSf[presetIndex][li] = 0;
-
-        BASS_MIDI_FONT font;
-        font.font = synth_HSOUNDFONT.at(drumSf[presetIndex].at(li));
-        font.preset = -1;
-        font.bank = 0;
-
-        InstrumentType type = static_cast<InstrumentType>(i);
-        BASS_MIDI_StreamSetFonts(handles[type], &font, 1);
-
-        li++;
-    }
+    fluid->setSoundfontMap(instmSf[presetIndex], drumSf[presetIndex]);
+    return;
 }
 
 void MidiSynthesizer::sendNoteOff(int ch, int note, int velocity)
@@ -509,32 +344,8 @@ void MidiSynthesizer::sendNoteOff(int ch, int note, int velocity)
     if (note < 0 || note > 127)
         return;
 
-    if (ch == 9)
-    {
-        int vstiIndex = instMap[MidiHelper::getInstrumentDrumType(note)].vsti;
-        if (vstiIndex == -1)
-            BASS_MIDI_StreamEvent(getDrumHandleFromNote(note), 9, MIDI_EVENT_NOTE, MAKEWORD(note, 0));
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], 9, MIDI_EVENT_NOTE, MAKEWORD(note, 0));
-            #endif
-        }
-    }
-    else
-    {
-        int vstiIndex = instMap[chInstType[ch]].vsti;
-        if (vstiIndex == -1)
-            BASS_MIDI_StreamEvent(handles[chInstType[ch]], ch, MIDI_EVENT_NOTE, MAKEWORD(note, 0));
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], ch, MIDI_EVENT_NOTE, MAKEWORD(note, 0));
-            #endif
-        }
-    }
+    fluid->sendNoteOff(ch, note, velocity);
+    return;
 }
 
 void MidiSynthesizer::sendNoteOn(int ch, int note, int velocity)
@@ -542,42 +353,13 @@ void MidiSynthesizer::sendNoteOn(int ch, int note, int velocity)
     if (note < 0 || note > 127)
         return;
 
-    if (ch == 9)
     {
-        int vstiIndex = instMap[MidiHelper::getInstrumentDrumType(note)].vsti;
-        if (vstiIndex == -1)
-        {
-            InstrumentType t = MidiHelper::getInstrumentDrumType(note);
-            BASS_MIDI_StreamEvent(handles[t], 9, MIDI_EVENT_NOTE, MAKEWORD(note, velocity));
-            emit noteOnSended(t, instMap[t].bus, 9, note, velocity);
-        }
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], 9, MIDI_EVENT_NOTE, MAKEWORD(note, velocity));
-            emit noteOnSended(t, instMap[t].bus, 9, note, velocity);
-            #endif
-        }
+        InstrumentType t = (ch == 9) ? MidiHelper::getInstrumentDrumType(note)
+                                     : chInstType[ch];
+        fluid->sendNoteOn(ch, note, velocity);
+        emit noteOnSended(t, instMap[t].bus, ch, note, velocity);
     }
-    else
-    {
-        int vstiIndex = instMap[chInstType[ch]].vsti;
-        if (vstiIndex == -1)
-        {
-            InstrumentType t = chInstType[ch];
-            BASS_MIDI_StreamEvent(handles[t], ch, MIDI_EVENT_NOTE, MAKEWORD(note, velocity));
-            emit noteOnSended(t, instMap[t].bus, ch, note, velocity);
-        }
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], ch, MIDI_EVENT_NOTE, MAKEWORD(note, velocity));
-            emit noteOnSended(t, instMap[t].bus, ch, note, velocity);
-            #endif
-        }
-    }
+    return;
 }
 
 void MidiSynthesizer::sendNoteAftertouch(int ch, int note, int value)
@@ -585,170 +367,40 @@ void MidiSynthesizer::sendNoteAftertouch(int ch, int note, int value)
     if (note < 0 || note > 127)
         return;
 
-    if (ch == 9)
-    {
-        int vstiIndex = instMap[MidiHelper::getInstrumentDrumType(note)].vsti;
-        if (vstiIndex == -1)
-            BASS_MIDI_StreamEvent(getDrumHandleFromNote(note), 9, MIDI_EVENT_KEYPRES, MAKEWORD(note, value));
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], 9, MIDI_EVENT_KEYPRES, MAKEWORD(note, value));
-            #endif
-        }
-    }
-    else
-    {
-        int vstiIndex = instMap[chInstType[ch]].vsti;
-        if (vstiIndex == -1)
-            BASS_MIDI_StreamEvent(handles[chInstType[ch]], ch, MIDI_EVENT_KEYPRES, MAKEWORD(note, value));
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], ch, MIDI_EVENT_KEYPRES, MAKEWORD(note, value));
-            #endif
-        }
-    }
+    fluid->sendNoteAftertouch(ch, note, value);
+    return;
 }
 
 void MidiSynthesizer::sendController(int ch, int number, int value)
 {
-    DWORD et;
-
-    switch (number) {
-    case 0:
-        et = MIDI_EVENT_BANK; break;
-    case 1:
-        et = MIDI_EVENT_MODULATION; break;
-    case 5:
-        et = MIDI_EVENT_PORTATIME; break;
-        /*
-    case 6:
-    case 38:
-        if (RPNType == 0)
-            return;
-        et = RPNType;
-        break;
-        */
-    case 7:
-        et = MIDI_EVENT_VOLUME; break;
-    case 10:
-        et = MIDI_EVENT_PAN; break;
-    case 11:
-        et = MIDI_EVENT_EXPRESSION; break;
-    case 32:
-        et = MIDI_EVENT_BANK_LSB; break;
-    case 64:
-        et = MIDI_EVENT_SUSTAIN; break;
-    case 65:
-        et = MIDI_EVENT_PORTAMENTO; break;
-    case 66:
-        et = MIDI_EVENT_SOSTENUTO; break;
-    case 67:
-        et = MIDI_EVENT_SOFT; break;
-    case 71:
-        et = MIDI_EVENT_RESONANCE; break;
-    case 72:
-        et = MIDI_EVENT_RELEASE; break;
-    case 73:
-        et = MIDI_EVENT_ATTACK; break;
-    case 74:
-        et = MIDI_EVENT_CUTOFF; break;
-    case 75:
-        et = MIDI_EVENT_DECAY; break;
-    case 84:
-        et = MIDI_EVENT_PORTANOTE; break;
-    case 91:
-        et = MIDI_EVENT_REVERB; break;
-    case 93:
-        et = MIDI_EVENT_CHORUS; break;
-    case 94:
-        et = MIDI_EVENT_USERFX; break;
-        /*
-    case 100:
-    case 101:
-        if (value == 127) {
-            et = MIDI_EVENT_PITCHRANGE;
-            break;
-        }
-        else {
-            switch (value) {
-            case 0: RPNType = MIDI_EVENT_PITCHRANGE; break;
-            case 1: RPNType = MIDI_EVENT_FINETUNE; break;
-            case 2: RPNType = MIDI_EVENT_COARSETUNE; break;
-            default: RPNType = 0;  qDebug() << " Value " << value; break;
-            }
-            return;
-        }
-        */
-    case 120:
-        et = MIDI_EVENT_SOUNDOFF; break;
-    case 121:
-        et = MIDI_EVENT_RESET; break;
-    case 123:
-        et = MIDI_EVENT_NOTESOFF; break;
-    case 126:
-    case 127:
-        et = MIDI_EVENT_MODE; break;
-    default:
-        if (ch < 0 || ch > 15)
-            return;
-        BYTE data[3] = { (0xB0 | ch), (number & 0x7F), (value & 0x7F) };
-        //qDebug() << (data[0] & 0xF0) << "  " << (data[0] & 0x0F) << "  " << data[1] << "  " << data[2];
-        for (int i=0; i<HANDLE_MIDI_COUNT; i++) {
-            HSTREAM h = handles[static_cast<InstrumentType>(i)];
-            if (i < HANDLE_VSTI_START)
-                BASS_MIDI_StreamEvents(h, BASS_MIDI_EVENTS_RAW, (void*)data, 3);
-            #ifndef __linux__
-            else
-                BASS_VST_ProcessEventRaw(h, (void*)data, 3);
-            #endif
-        }
-        return;
-    }
-
-    sendToAllMidiStream(ch, et, value);
+    fluid->sendController(ch, number, value);
+    return;
 }
 
 void MidiSynthesizer::sendProgramChange(int ch, int number)
 {
-    sendToAllMidiStream(ch, MIDI_EVENT_PROGRAM, number);
-
-    if (ch != 9) {
-        InstrumentType t = MidiHelper::getInstrumentType(number);
-        chInstType[ch] = t;
-    }
+    fluid->sendProgramChange(ch, number);
+    if (ch != 9)
+        chInstType[ch] = MidiHelper::getInstrumentType(number);
+    return;
 }
 
 void MidiSynthesizer::sendChannelAftertouch(int ch, int value)
 {
-    sendToAllMidiStream(ch, MIDI_EVENT_CHANPRES, value);
+    fluid->sendChannelAftertouch(ch, value);
+    return;
 }
 
 void MidiSynthesizer::sendPitchBend(int ch, int value)
 {
-    if (ch == 9)
-        sendToAllMidiStream(ch, MIDI_EVENT_PITCH, value);
-    else
-    {
-        int vstiIndex = instMap[chInstType[ch]].vsti;
-        if (vstiIndex == -1)
-            BASS_MIDI_StreamEvent(handles[chInstType[ch]], ch, MIDI_EVENT_PITCH, value);
-        else
-        {
-            #ifndef __linux__
-            InstrumentType t = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-            BASS_VST_ProcessEvent(handles[t], ch, MIDI_EVENT_PITCH, value);
-            #endif
-        }
-    }
+    fluid->sendPitchBend(ch, value);
+    return;
 }
 
 void MidiSynthesizer::sendAllNotesOff(int ch)
 {
-    sendToAllMidiStream(ch, MIDI_EVENT_NOTESOFF, 0);
+    fluid->sendController(ch, 123, 0); // All Notes Off
+    return;
 }
 
 void MidiSynthesizer::sendAllNotesOff()
@@ -760,8 +412,8 @@ void MidiSynthesizer::sendAllNotesOff()
 
 void MidiSynthesizer::sendResetAllControllers(int ch)
 {
-    sendToAllMidiStream(ch, MIDI_EVENT_RESET, 0);
-    sendToAllMidiStream(ch, MIDI_EVENT_PITCHRANGE, 2);
+    fluid->sendController(ch, 121, 0); // Reset All Controllers
+    return;
 }
 
 void MidiSynthesizer::sendResetAllControllers()
@@ -796,11 +448,6 @@ bool MidiSynthesizer::isSolo(InstrumentType t)
     return instMap[t].solo;
 }
 
-int MidiSynthesizer::useVSTi(InstrumentType t)
-{
-    return instMap[t].vsti;
-}
-
 SpeakerType MidiSynthesizer::speaker(InstrumentType t)
 {
     return instMap[t].speaker;
@@ -816,15 +463,16 @@ void MidiSynthesizer::setDevice(InstrumentType t, int device)
 
     instMap[t].device = device;
 
+    if (fluid)
+        rebuildDeviceRouting();
+    return;
+
     if (!openned)
         return;
 
     if (t < InstrumentType::BusGroup1 && instMap[t].bus != -1)
         return;
 
-    DWORD flag = MidiHelper::getSpeakerFlag(instMap[t].speaker);
-    BASS_Mixer_ChannelRemove(handles[t]);
-    BASS_Mixer_StreamAddChannel(mixers[device].handle, handles[t], flag);
 }
 
 void MidiSynthesizer::setBusGroup(InstrumentType t, int group)
@@ -834,23 +482,13 @@ void MidiSynthesizer::setBusGroup(InstrumentType t, int group)
 
     instMap[t].bus = group;
 
+    if (fluid)
+        fluid->setBucketBus(t, group);
+    return;
+
     if (!openned)
         return;
 
-    DWORD flag = MidiHelper::getSpeakerFlag(instMap[t].speaker);
-
-    BASS_Mixer_ChannelRemove(handles[t]);
-
-    if (group == -1)
-    {
-        DWORD mix = mixers[instMap[t].device].handle;
-        BASS_Mixer_StreamAddChannel(mix, handles[t], flag);
-    }
-    else
-    {
-        InstrumentType busType = static_cast<InstrumentType>(group + HANDLE_BUS_START);
-        BASS_Mixer_StreamAddChannel(handles[busType], handles[t], flag);
-    }
 }
 
 void MidiSynthesizer::setVolume(InstrumentType t, int volume)
@@ -862,13 +500,8 @@ void MidiSynthesizer::setVolume(InstrumentType t, int volume)
     else
         instMap[t].volume = volume;
 
-    if (!openned)
-        return;
-
-    if (!instMap[t].enable)
-        return;
-
-    BASS_ChannelSetAttribute(handles[t], BASS_ATTRIB_VOL, instMap[t].volume / 100.0f);
+    fluid->setVolume(t, instMap[t].volume);
+    return;
 }
 
 void MidiSynthesizer::setMute(InstrumentType t, bool m)
@@ -876,13 +509,8 @@ void MidiSynthesizer::setMute(InstrumentType t, bool m)
     instMap[t].mute = m;
     calculateEnable();
 
-    if (!openned)
-        return;
-
-    if (m)
-        BASS_ChannelSetAttribute(handles[t], BASS_ATTRIB_VOL, 0.0f);
-    else
-        BASS_ChannelSetAttribute(handles[t], BASS_ATTRIB_VOL, instMap[t].volume / 100.0f);
+    fluid->setMute(t, m);
+    return;
 }
 
 void MidiSynthesizer::setSolo(InstrumentType t, bool s)
@@ -901,37 +529,8 @@ void MidiSynthesizer::setSolo(InstrumentType t, bool s)
 
     calculateEnable();
 
-    if (!openned)
-        return;
-
-    for (const Instrument itr : instMap.values()) {
-
-        if (itr.enable)
-            BASS_ChannelSetAttribute(handles[itr.type], BASS_ATTRIB_VOL, itr.volume / 100.0f);
-        else
-            BASS_ChannelSetAttribute(handles[itr.type], BASS_ATTRIB_VOL, 0.0f);
-    }
-}
-
-void MidiSynthesizer::setUseVSTi(InstrumentType t, int vstiIndex)
-{
-    if (t >= InstrumentType::BusGroup1)
-        return;
-
-    if (vstiIndex < -1 || vstiIndex > 4)
-        return;
-
-    #ifndef __linux__
-    int oldVstiIndex = instMap[t].vsti;
-    instMap[t].vsti = vstiIndex;
-
-    if (oldVstiIndex != -1 && vstiHandle(oldVstiIndex) != 0)
-    {
-        InstrumentType type = static_cast<InstrumentType>(vstiIndex + HANDLE_VSTI_START);
-        for (int ch=0; ch<16; ch++)
-            BASS_VST_ProcessEvent(handles[type], ch, MIDI_EVENT_NOTESOFF, 0);
-    }
-    #endif
+    fluid->setSolo(t, s);
+    return;
 }
 
 void MidiSynthesizer::setSpeaker(InstrumentType t, SpeakerType speaker)
@@ -944,26 +543,8 @@ void MidiSynthesizer::setSpeaker(InstrumentType t, SpeakerType speaker)
     if (!openned)
         return;
 
-    BASS_Mixer_ChannelRemove(handles[t]);
-    #ifndef __linux__
-    BASS_VST_ChannelFree(handles[t]);
-    #endif
-    BASS_StreamFree(handles[t]);
-
-    handles[t] = createStream(t);
-
-    // Check device.. volume .. mute.. solo.. bus.. and VST
-    setDevice(t, instMap[t].device);
-    setVolume(t, instMap[t].volume);
-    setMute(t, instMap[t].mute);
-    setSolo(t, instMap[t].solo);
-    setBusGroup(t, instMap[t].bus); // speaker will set in here
-
-    // Set fx to stream handle
-    for (FX *fx : instMap[t].FXs)
-        fx->setStreamHandle(handles[t]);
-
-    setSoundfontPresets(sfPreset);
+    fluid->setSpeaker(t, speaker);
+    return;
 }
 
 QStringList MidiSynthesizer::audioDevices()
@@ -976,20 +557,62 @@ void MidiSynthesizer::audioDevices(const QMap<int, QString> &devices)
     outDevices = devices;
 }
 
+int MidiSynthesizer::enumerateAudioDevices()
+{
+    QMap<int, QString> dvs;      // index -> friendly name (Description)
+    QMap<int, QString> sinks;    // index -> pulse sink node name (Name)
+
+    // index 0 mirrors BASS's "No sound" device (the UI skips it in the combo).
+    dvs[0]   = QStringLiteral("No sound");
+    sinks[0] = QString();
+
+    // `pactl list sinks` gives us both the node Name (for routing) and the
+    // human Description (for the combo). Parsed synchronously at startup.
+    QProcess p;
+    p.start(QStringLiteral("pactl"), {QStringLiteral("list"), QStringLiteral("sinks")});
+    p.waitForFinished(3000);
+    const QString out = QString::fromUtf8(p.readAllStandardOutput());
+
+    int idx = 1;
+    QString pendingName;
+    const QStringList lines = out.split(QLatin1Char('\n'));
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1String("Name:"))) {
+            pendingName = line.mid(5).trimmed();
+        } else if (line.startsWith(QLatin1String("Description:"))) {
+            const QString desc = line.mid(12).trimmed();
+            if (!pendingName.isEmpty()) {
+                sinks[idx] = pendingName;
+                dvs[idx]   = desc.isEmpty() ? pendingName : desc;
+                idx++;
+                pendingName.clear();
+            }
+        }
+    }
+
+    outDevices     = dvs;
+    outDeviceSinks = sinks;
+
+    // Pick the system default sink as the initial selection (index >= 1).
+    QProcess pd;
+    pd.start(QStringLiteral("pactl"), {QStringLiteral("get-default-sink")});
+    pd.waitForFinished(3000);
+    const QString defSink = QString::fromUtf8(pd.readAllStandardOutput()).trimmed();
+    for (auto it = sinks.cbegin(); it != sinks.cend(); ++it) {
+        if (it.key() >= 1 && it.value() == defSink)
+            return it.key();
+    }
+    return sinks.size() > 1 ? 1 : 0;
+}
+
 bool MidiSynthesizer::isSoundFontFile(const QString &sfile)
 {
     bool result = true;
 
-    #ifdef _WIN32
-    HSOUNDFONT f = BASS_MIDI_FontInit(sfile.toStdWString().c_str(), 0);
-    #else
-    HSOUNDFONT f = BASS_MIDI_FontInit(sfile.toStdString().c_str(), 0);
-    #endif
-
-    if (!f)
-        result = false;
-
-    BASS_MIDI_FontFree(f);
+    // No BASS on Linux; accept by extension (FluidSynth validates on load).
+    const QString s = sfile.toLower();
+    result = s.endsWith(".sf2") || s.endsWith(".sf3");
 
     return result;
 }
@@ -1044,17 +667,6 @@ void MidiSynthesizer::setUseFXRC(bool use)
 
     useFX = use;
 
-    if (useFX) {
-        for (int i=0; i<HANDLE_MIDI_COUNT; i++) {
-            HSTREAM h = handles[static_cast<InstrumentType>(i)];
-            BASS_ChannelFlags(h, 0, BASS_MIDI_NOFX); // remove the flag
-        }
-    } else {
-        for (int i=0; i<HANDLE_MIDI_COUNT; i++) {
-            HSTREAM h = handles[static_cast<InstrumentType>(i)];
-            BASS_ChannelFlags(h, BASS_MIDI_NOFX, BASS_MIDI_NOFX); // set flag
-        }
-    }
 }
 
 HSTREAM MidiSynthesizer::getChannelHandle(InstrumentType type)
@@ -1094,31 +706,140 @@ FX *MidiSynthesizer::addFX(InstrumentType type, DWORD uid)
         case FXType::Reverb:
             fx = new ReverbFX(handles[type], instMap[type].FXs.count());
             break;
+        default:
+            break;   // non-builtin types (VST/Plugin/Chorus2/Reverb2) handled below
         }
     }
     else
     {
-        #ifndef __linux__
-        if (_vstList.contains(uid))
-            fx = new VSTFX(_vstList[uid].vstPath, handles[type], instMap[type].FXs.count());
-        else
-            fx = nullptr;
-        #endif
+        // LADSPA/LV2 plugin effect
+        // ตรวจสอบก่อนใช้: ไม่พบปลั๊กอิน/โหลดไม่ได้ -> fx ยังเป็น nullptr
+        // (ไม่ถูกต่อเข้าเอฟเฟกต์เชน โปรแกรมทำงานต่อปกติ แค่เอฟเฟกต์นี้หายไป)
+        if (_pluginList.contains(uid)) {
+            const PluginNamePath &e = _pluginList[uid];
+            PluginEffect *pe = e.isLv2
+                ? static_cast<PluginEffect*>(Lv2Host::instance().createFx(e.id, 44100.0))
+                : static_cast<PluginEffect*>(LadspaHost::instance().createFx(e.id, 44100.0));
+            if (pe)
+                fx = new PluginFX(pe, uid, e.id, instMap[type].FXs.count());
+            else
+                qWarning() << "LyricBox: โหลดปลั๊กอินเอฟเฟกต์ไม่สำเร็จ (ไม่พบหรือสร้างอินสแตนซ์ไม่ได้):" << e.id;
+        }
     }
 
     if (fx != nullptr)
     {
         fx->setBypass(false);
         instMap[type].FXs.append(fx);
+        pushFxChain(type);
     }
 
     return fx;
+}
+
+void MidiSynthesizer::scanPlugins()
+{
+    _pluginList.clear();
+    uint uid = 1000;   // >= BUILTIN_FX_COUNT; distinct from any VST id
+    for (const LadspaPluginInfo &p : LadspaHost::instance().effectPlugins()) {
+        PluginNamePath e; e.uid = uid; e.id = p.id;
+        e.name = "[LADSPA] " + p.name; e.isLv2 = false;
+        _pluginList.insert(uid++, e);
+    }
+    for (const Lv2PluginInfo &p : Lv2Host::instance().effectPlugins()) {
+        PluginNamePath e; e.uid = uid; e.id = p.uri;
+        e.name = "[LV2] " + p.name; e.isLv2 = true;
+        _pluginList.insert(uid++, e);
+    }
+    qInfo() << "LyricBox: สแกนปลั๊กอินพบ LADSPA effects =" << LadspaHost::instance().effectPlugins().size()
+            << ", LV2 effects =" << Lv2Host::instance().effectPlugins().size();
+}
+
+uint MidiSynthesizer::pluginUidForId(const QString &id) const
+{
+    for (auto it = _pluginList.cbegin(); it != _pluginList.cend(); ++it)
+        if (it.value().id == id)
+            return it.key();
+    return 0;
+}
+
+bool MidiSynthesizer::hasLadspaPlugins() const
+{
+    for (const PluginNamePath &e : _pluginList)
+        if (!e.isLv2)
+            return true;
+    return false;
+}
+
+bool MidiSynthesizer::hasLv2Plugins() const
+{
+    for (const PluginNamePath &e : _pluginList)
+        if (e.isLv2)
+            return true;
+    return false;
+}
+
+void MidiSynthesizer::pushFxChain(InstrumentType t)
+{
+    std::vector<AudioEffect*> chain;
+    for (FX *fx : instMap[t].FXs)
+        chain.push_back(static_cast<AudioEffect*>(fx));
+    fluid->setBucketFxChain(t, chain);
+}
+
+// Translate the app's per-channel device *indices* (into outDeviceSinks, where
+// index 0 == the primary/default output) into the engine's compact device
+// *slots* (slot 0 = primary; only sinks actually referenced get their own
+// slot). Then push each channel/bus to its slot. Called on any device change
+// and at open(). Recomputed wholesale since device changes are rare.
+void MidiSynthesizer::rebuildDeviceRouting()
+{
+    const QString primary = outDeviceSinks.value(defaultDev);
+
+    QStringList slotSinks;            // slot -> sink node name
+    slotSinks << primary;             // slot 0 = primary output
+    QMap<QString, int> slotOfSink;
+    if (!primary.isEmpty())
+        slotOfSink.insert(primary, 0);
+
+    auto slotForIndex = [&](int appIdx) -> int {
+        // appIdx 0 (or invalid/empty sink) routes to the primary output (slot 0).
+        QString sink = (appIdx <= 0) ? primary : outDeviceSinks.value(appIdx);
+        if (sink.isEmpty() || sink == primary)
+            return 0;
+        auto it = slotOfSink.find(sink);
+        if (it != slotOfSink.end())
+            return it.value();
+        if (slotSinks.size() >= FluidSynthEngine::MAX_DEVICES)
+            return 0;                 // out of slots: fall back to the primary
+        int slot = slotSinks.size();
+        slotSinks << sink;
+        slotOfSink.insert(sink, slot);
+        return slot;
+    };
+
+    // Assign slots for every source/bus (buses + directly-routed sources matter;
+    // a source inside a bus follows the bus, but setting it is harmless).
+    QVector<int> slotOf(HANDLE_STREAM_COUNT, 0);
+    for (int i = 0; i < HANDLE_STREAM_COUNT; i++)
+        slotOf[i] = slotForIndex(instMap[static_cast<InstrumentType>(i)].device);
+
+    fluid->setOutputDevices(slotSinks);     // (re)opens drivers if running
+    for (int i = 0; i < HANDLE_STREAM_COUNT; i++)
+        fluid->setBucketDevice(static_cast<InstrumentType>(i), slotOf[i]);
 }
 
 bool MidiSynthesizer::removeFX(InstrumentType type, int fxIndex)
 {
     if (fxIndex >= instMap[type].FXs.count())
         return false;
+
+    // Detach from the engine (blocks until the audio thread is done with the
+    // chain) BEFORE deleting, so a removed effect is never used after free.
+    FX *rem = instMap[type].FXs.takeAt(fxIndex);
+    pushFxChain(type);
+    delete rem;
+    return true;
 
     delete instMap[type].FXs.takeAt(fxIndex);
 
@@ -1184,226 +905,26 @@ QList<QList<float> > MidiSynthesizer::fxParams(InstrumentType type)
     return params;
 }
 
-#ifndef __linux__
-
-BASS_VST_INFO MidiSynthesizer::vstiInfo(int vstiIndex)
-{
-    if (vstiIndex < 0 || vstiIndex > 3)
-        return BASS_VST_INFO();
-    else
-        return mVstiInfos[vstiIndex];
-}
-
-QStringList MidiSynthesizer::vstiFiles()
-{
-    return QStringList() << mVstiFiles[0] << mVstiFiles[1]
-            << mVstiFiles[2] << mVstiFiles[3];
-}
-
-QString MidiSynthesizer::vstiFile(int vstiIndex)
-{
-    if (vstiIndex < 0 || vstiIndex > 3)
-        return "";
-    else
-        return mVstiFiles[vstiIndex];
-}
-
-DWORD MidiSynthesizer::vstiHandle(int vstiIndex)
-{
-    InstrumentType t = static_cast<InstrumentType>(HANDLE_VSTI_START+vstiIndex);
-    return handles[t];
-}
-
-int MidiSynthesizer::vstiProgram(int vstiIndex)
-{
-    DWORD h = vstiHandle(vstiIndex);
-    if (isOpened() && h != 0)
-        return BASS_VST_GetProgram(h);
-    else
-        return mVstiTempProgram[vstiIndex];
-}
-
-QList<float> MidiSynthesizer::vstiParams(int vstiIndex)
-{
-    DWORD h = vstiHandle(vstiIndex);
-    if (isOpened() && h != 0)
-        return FX::getVSTParams(h);
-    else
-        return mVstiTempParams[vstiIndex];
-}
-
-QByteArray MidiSynthesizer::vstiChunk(int vstiIndex)
-{
-    DWORD h = vstiHandle(vstiIndex);
-    if (isOpened() && h != 0)
-    {
-        DWORD length = 0;
-        char *chunk = BASS_VST_GetChunk(h, false, &length);
-        return QByteArray(chunk, length);
-    }
-    else
-    {
-        return mVstiChunk[vstiIndex];
-    }
-}
-
-DWORD MidiSynthesizer::setVSTiFile(int vstiIndex, const QString &file)
-{
-    if (vstiIndex < 0 || vstiIndex > 3)
-        return 0;
-
-    InstrumentType t = static_cast<InstrumentType>(HANDLE_VSTI_START+vstiIndex);
-    DWORD vsti = handles[t];
-
-    if (file == mVstiFiles[vstiIndex])
-        return vsti;
-
-    mVstiFiles[vstiIndex] = file;
-
-    if (!openned)
-        return 0;
-
-    BASS_Mixer_ChannelRemove(vsti);
-    BASS_VST_ChannelFree(vsti);
-
-    vsti = createStream(t);
-
-    if (vsti)
-    {
-        BASS_VST_INFO vstinfo;
-        BASS_VST_GetInfo(vsti, &vstinfo);
-        mVstiInfos[vstiIndex] = vstinfo;
-        mVstiTempProgram[vstiIndex] = 0;
-        mVstiTempParams[vstiIndex].clear();
-
-        handles[t] = vsti;
-
-        setDevice(t, instMap[t].device);
-        setVolume(t, instMap[t].volume);
-        setMute(t, instMap[t].mute);
-        setSolo(t, instMap[t].solo);
-        setBusGroup(t, instMap[t].bus); // speaker will set here
-
-        // Set stream handle to FX
-        for (FX *fx : instMap[t].FXs)
-            fx->setStreamHandle(vsti);
-
-        return vsti;
-    }
-    else
-    {
-        handles[t] = 0;
-        return 0;
-    }
-}
-
-void MidiSynthesizer::removeVSTiFile(int vstiIndex)
-{
-    if (vstiIndex < 0 || vstiIndex > 3)
-        return ;
-
-    InstrumentType t = static_cast<InstrumentType>(HANDLE_VSTI_START+vstiIndex);
-    DWORD vsti = handles[t];
-
-    BASS_Mixer_ChannelRemove(vsti);
-    BASS_VST_ChannelFree(vsti);
-
-    handles[t] = 0;
-    mVstiFiles[vstiIndex] = "";
-    mVstiInfos[vstiIndex] = BASS_VST_INFO();
-    mVstiTempProgram[vstiIndex] = 0;
-    mVstiTempParams[vstiIndex].clear();
-}
-
-#endif
 
 void MidiSynthesizer::compactSoundfont()
 {
-    BASS_MIDI_FontCompact(0);
+    return;
 }
 
 DWORD MidiSynthesizer::createStream(InstrumentType t)
 {
-    int index = static_cast<int>(t);
-
-    DWORD f = useFloat ? BASS_SAMPLE_FLOAT : 0;
-
-    if (index < HANDLE_MIDI_COUNT)  // Midi & VSTi stream
-    {
-        if (index < HANDLE_MIDI_COUNT-4) // Midi
-        {
-             DWORD flags = f|BASS_STREAM_DECODE|BASS_MIDI_SINCINTER|BASS_MIDI_NOSYSRESET;
-             if (!useFX) flags = flags|BASS_MIDI_NOFX;
-             if (!MidiHelper::isStereoSpeaker(instMap[t].speaker))
-                 flags = flags|BASS_SAMPLE_MONO;
-
-            return BASS_MIDI_StreamCreate(16, flags, 44100);
-        }
-        else // VSTi
-        {
-            #ifdef __linux__
-            return 0;
-            #else
-            int vIndex = index - (HANDLE_MIDI_COUNT - HANDLE_VSTI_COUNT);
-            int chan = MidiHelper::isStereoSpeaker(instMap[t].speaker) ? 2 : 1;
-            if (mVstiFiles[vIndex] == "")
-                return 0;
-            #ifdef _WIN32
-            DWORD h = BASS_VST_ChannelCreate(44100, chan, mVstiFiles[vIndex].toStdWString().c_str(),
-                                       f|BASS_UNICODE|BASS_STREAM_DECODE);
-            #else
-            DWORD h = BASS_VST_ChannelCreate(44100, chan, mVstiFiles[vIndex].toStdString().c_str(),
-                                       f|BASS_STREAM_DECODE);
-            #endif
-            if (h)
-            {
-                if (mVstiChunk[vIndex].length() > 0)
-                    BASS_VST_SetChunk(h, false, mVstiChunk[vIndex].constData(), mVstiChunk[vIndex].length());
-
-                BASS_VST_INFO info;
-                BASS_VST_GetInfo(h, &info);
-                mVstiInfos[vIndex] = info;
-                BASS_VST_SetProgram(h, mVstiTempProgram[vIndex]);
-                FX::setVSTParams(h, mVstiTempParams[vIndex]);
-            }
-            return h; // vsti handle
-            #endif
-        }
-    }
-    else // bus stream
-    {
-        int chan = MidiHelper::isStereoSpeaker(instMap[t].speaker) ? 2 : 1;
-        return BASS_Mixer_StreamCreate(44100, chan, f|BASS_STREAM_DECODE);
-    }
+    // FluidSynth backend has no BASS streams; never called on Linux.
+    (void)t;
+    return 0;
 }
 
 void MidiSynthesizer::sendToAllMidiStream(int ch, DWORD eventType, DWORD param)
 {
-    for (int i=0; i<HANDLE_MIDI_COUNT; i++) {
-        HSTREAM stream = handles[static_cast<InstrumentType>(i)];
-        if (i < HANDLE_VSTI_START)
-            BASS_MIDI_StreamEvent(stream, ch, eventType, param);
-        #ifndef __linux__
-        else
-            BASS_VST_ProcessEvent(stream, ch, eventType, param);
-        #endif
-    }
+    (void)ch; (void)eventType; (void)param;
 }
 
 void MidiSynthesizer::setSfToStream()
 {
-    if (synth_HSOUNDFONT.size() > 0)
-    {
-        BASS_MIDI_FONT font;
-        font.font = synth_HSOUNDFONT.at(0);
-        font.preset = -1;
-        font.bank = 0;
-
-        for (int i=0; i<HANDLE_MIDI_COUNT; i++) {
-            HSTREAM h = handles[static_cast<InstrumentType>(i)];
-            BASS_MIDI_StreamSetFonts(h, &font, 1); // set sf stream
-        }
-    }
 
     // Reset map intrument sf
     /*

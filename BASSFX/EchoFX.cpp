@@ -18,13 +18,6 @@ void EchoFX::setWetDryMix(float w)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_ECHO ec;
-    if (BASS_FXGetParameters(fx, &ec))
-    {
-        ec.fWetDryMix = fWetDryMix;
-        BASS_FXSetParameters(fx, &ec);
-    }
 }
 
 void EchoFX::setFeedback(float f)
@@ -33,13 +26,6 @@ void EchoFX::setFeedback(float f)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_ECHO ec;
-    if (BASS_FXGetParameters(fx, &ec))
-    {
-        ec.fFeedback = fFeedback;
-        BASS_FXSetParameters(fx, &ec);
-    }
 }
 
 void EchoFX::setLeftDelay(float l)
@@ -48,13 +34,6 @@ void EchoFX::setLeftDelay(float l)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_ECHO ec;
-    if (BASS_FXGetParameters(fx, &ec))
-    {
-        ec.fLeftDelay = fLeftDelay;
-        BASS_FXSetParameters(fx, &ec);
-    }
 }
 
 void EchoFX::setRightDelay(float r)
@@ -63,13 +42,6 @@ void EchoFX::setRightDelay(float r)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_ECHO ec;
-    if (BASS_FXGetParameters(fx, &ec))
-    {
-        ec.fRightDelay = fRightDelay;
-        BASS_FXSetParameters(fx, &ec);
-    }
 }
 
 void EchoFX::setPanDelay(bool pan)
@@ -78,13 +50,6 @@ void EchoFX::setPanDelay(bool pan)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_ECHO ec;
-    if (BASS_FXGetParameters(fx, &ec))
-    {
-        ec.lPanDelay = lPanDelay;
-        BASS_FXSetParameters(fx, &ec);
-    }
 }
 
 QList<float> EchoFX::params()
@@ -143,24 +108,6 @@ void EchoFX::setBypass(bool b)
 
     if (stream == 0)
         return;
-
-    if (_on)
-    {
-        fx = BASS_ChannelSetFX(stream, BASS_FX_DX8_ECHO, priority);
-
-        BASS_DX8_ECHO ec;
-        ec.fWetDryMix = fWetDryMix;
-        ec.fFeedback = fFeedback;
-        ec.fLeftDelay = fLeftDelay;
-        ec.fRightDelay = fRightDelay;
-        ec.lPanDelay = lPanDelay;
-
-        BASS_FXSetParameters(fx, &ec);
-    }
-    else
-    {
-        BASS_ChannelRemoveFX(stream, fx);
-    }
 }
 
 void EchoFX::reset()
@@ -170,4 +117,39 @@ void EchoFX::reset()
     setLeftDelay(500.0f);
     setRightDelay(500.0f);
     setPanDelay(false);
+}
+
+void EchoFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    int maxD = (int)(2.1 * mSr);   // DX8 max delay 2000 ms
+    mDelayL.setMaxDelay(maxD);
+    mDelayR.setMaxDelay(maxD);
+}
+
+void EchoFX::processBlock(float *left, float *right, int len)
+{
+    float wet = fWetDryMix / 100.0f;
+    float dry = 1.0f - wet;
+    float fb  = fFeedback / 100.0f;
+    float dL = (float)(fLeftDelay  / 1000.0 * mSr);
+    float dR = (float)(fRightDelay / 1000.0 * mSr);
+    if (dL < 1) dL = 1;
+    if (dR < 1) dR = 1;
+
+    for (int i = 0; i < len; i++) {
+        float inL = left[i], inR = right[i];
+        float echoL = mDelayL.read(dL);
+        float echoR = mDelayR.read(dR);
+        // PanDelay = ping-pong: each channel's feedback crosses to the other.
+        if (lPanDelay) {
+            mDelayL.push(inL + fb * echoR);
+            mDelayR.push(inR + fb * echoL);
+        } else {
+            mDelayL.push(inL + fb * echoL);
+            mDelayR.push(inR + fb * echoR);
+        }
+        left[i]  = dry * inL + wet * echoL;
+        right[i] = dry * inR + wet * echoR;
+    }
 }

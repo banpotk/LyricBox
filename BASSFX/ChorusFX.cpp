@@ -8,22 +8,13 @@ DWORD ChorusFX::getBassWaveform(WaveformType wt)
     case WaveformType::Sine:
         return 1;
     }
+    return 0;
 }
 
 DWORD ChorusFX::getBassPhase(PhaseType pt)
 {
-    switch (pt) {
-    case PhaseType::PhaseNeg180:
-        return BASS_DX8_PHASE_NEG_180;
-    case PhaseType::PhaseNeg90:
-        return BASS_DX8_PHASE_NEG_90;
-    case PhaseType::Phase0:
-        return BASS_DX8_PHASE_ZERO;
-    case PhaseType::Phase90:
-        return BASS_DX8_PHASE_90;
-    case PhaseType::Phase180:
-        return BASS_DX8_PHASE_180;
-    }
+    (void)pt;   // pt is only consulted by the BASS path above
+    return 0;
 }
 
 ChorusFX::ChorusFX(DWORD stream, int priority) :FX(priority)
@@ -57,21 +48,6 @@ void ChorusFX::on()
 
     if (stream == 0)
         return;
-
-    // --------------------------------
-
-    fx = BASS_ChannelSetFX(stream, BASS_FX_DX8_CHORUS, priority);
-
-    BASS_DX8_CHORUS c;
-    c.fWetDryMix = fWetDryMix;
-    c.fDepth = fDepth;
-    c.fFeedback = fFeedback;
-    c.fFrequency = fFrequency;
-    c.fDelay = fDelay;
-    c.lWaveform = getBassWaveform(fWaveform);
-    c.lPhase = getBassPhase(fPhase);
-
-    BASS_FXSetParameters(fx, &c);
 }
 
 void ChorusFX::off()
@@ -83,10 +59,6 @@ void ChorusFX::off()
 
     if (stream == 0)
         return;
-
-    // ------------------------------------
-
-    BASS_ChannelRemoveFX(stream, fx);
 }
 
 void ChorusFX::setWetDryMix(float wetDryMix)
@@ -100,13 +72,6 @@ void ChorusFX::setWetDryMix(float wetDryMix)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.fWetDryMix = fWetDryMix;
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setDepth(float depth)
@@ -120,13 +85,6 @@ void ChorusFX::setDepth(float depth)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.fDepth = fDepth;
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setFeedback(float feedback)
@@ -140,13 +98,6 @@ void ChorusFX::setFeedback(float feedback)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.fFeedback = fFeedback;
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setFrequency(float frequency)
@@ -160,13 +111,6 @@ void ChorusFX::setFrequency(float frequency)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.fFrequency = fFrequency;
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setDelay(float delay)
@@ -180,13 +124,6 @@ void ChorusFX::setDelay(float delay)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.fDelay = fDelay;
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setWaveform(WaveformType waveform)
@@ -195,13 +132,6 @@ void ChorusFX::setWaveform(WaveformType waveform)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.lWaveform = getBassWaveform(fWaveform);
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 void ChorusFX::setPhase(PhaseType phase)
@@ -210,13 +140,6 @@ void ChorusFX::setPhase(PhaseType phase)
 
     if (!_on || stream == 0)
         return;
-
-    BASS_DX8_CHORUS c;
-    if (BASS_FXGetParameters(fx, &c))
-    {
-        c.lPhase = getBassPhase(fPhase);
-        BASS_FXSetParameters(fx, &c);
-    }
 }
 
 QList<float> ChorusFX::params()
@@ -285,4 +208,57 @@ void ChorusFX::reset()
     setDelay(16);
     setWaveform(WaveformType::Sine);
     setPhase(PhaseType::Phase90);
+}
+
+#include <cmath>
+
+void ChorusFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    int maxD = (int)(0.05 * mSr);   // up to ~50 ms (base delay + modulation)
+    mChL.setMaxDelay(maxD);
+    mChR.setMaxDelay(maxD);
+    mLfoPhase = 0.0;
+}
+
+void ChorusFX::processBlock(float *left, float *right, int len)
+{
+    float wet = fWetDryMix / 100.0f;
+    float dry = 1.0f - wet;
+    float fb  = fFeedback / 100.0f;
+    double baseD = fDelay / 1000.0 * mSr;                 // base delay (samples)
+    if (baseD < 1) baseD = 1;
+    double depth = (fDepth / 100.0) * baseD;              // modulation amount
+    double lfoInc = 2.0 * M_PI * fFrequency / mSr;
+    // stereo phase offset for the right channel
+    double phOff = 0.0;
+    switch (fPhase) {
+    case PhaseType::PhaseNeg180: phOff = -M_PI;    break;
+    case PhaseType::PhaseNeg90:  phOff = -M_PI/2;  break;
+    case PhaseType::Phase0:      phOff = 0;        break;
+    case PhaseType::Phase90:     phOff = M_PI/2;   break;
+    case PhaseType::Phase180:    phOff = M_PI;     break;
+    }
+
+    for (int i = 0; i < len; i++) {
+        double lfoL, lfoR;
+        if (fWaveform == WaveformType::Sine) {
+            lfoL = std::sin(mLfoPhase);
+            lfoR = std::sin(mLfoPhase + phOff);
+        } else { // triangle
+            double p = std::fmod(mLfoPhase, 2*M_PI); if (p < 0) p += 2*M_PI;
+            lfoL = (p < M_PI) ? (-1.0 + 2.0*p/M_PI) : (3.0 - 2.0*p/M_PI);
+            double p2 = std::fmod(mLfoPhase + phOff, 2*M_PI); if (p2 < 0) p2 += 2*M_PI;
+            lfoR = (p2 < M_PI) ? (-1.0 + 2.0*p2/M_PI) : (3.0 - 2.0*p2/M_PI);
+        }
+        float inL = left[i], inR = right[i];
+        float wL = mChL.read((float)(baseD + depth * lfoL));
+        float wR = mChR.read((float)(baseD + depth * lfoR));
+        mChL.push(inL + fb * wL);
+        mChR.push(inR + fb * wR);
+        left[i]  = dry * inL + wet * wL;
+        right[i] = dry * inR + wet * wR;
+        mLfoPhase += lfoInc;
+        if (mLfoPhase > 2*M_PI) mLfoPhase -= 2*M_PI;
+    }
 }

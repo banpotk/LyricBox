@@ -52,7 +52,7 @@ void MapChannelDialog::on_tableWidget_customContextMenuRequested(const QPoint &p
         signalMapper = nullptr;
     }
     signalMapper = new QSignalMapper(this);
-    connect(signalMapper, SIGNAL(mapped(int)), this, SLOT(setMapMidiOut(int)));
+    connect(signalMapper, SIGNAL(mappedInt(int)), this, SLOT(setMapMidiOut(int)));
 
     for (int i=0; i<devices.size(); i++) {
         QString portName = devices[i];
@@ -86,7 +86,7 @@ void MapChannelDialog::setMapMidiOut(int port)
         ports.append(player->midiChannel()[i].port());
     }
 
-    QSettings st(Config::CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
     st.setValue("MidiChannelMapper", QVariant::fromValue(ports));
 }
 

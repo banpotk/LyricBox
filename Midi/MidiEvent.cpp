@@ -19,7 +19,7 @@ int32_t MidiEvent::message()
     if ((eType != MidiEventType::Invalid)
             && (eType != MidiEventType::Meta)
             && (eType != MidiEventType::SysEx) ) {
-        return static_cast<int32_t>(eType) + eChannel | eData1 << 8 | eData2 << 16;
+        return (static_cast<int32_t>(eType) + eChannel) | (eData1 << 8) | (eData2 << 16);
     } else {
         return 0;
     }

@@ -160,7 +160,7 @@ void RhythmRectangle::setOffColor(const QColor &c)
     update();
 }
 
-void RhythmRectangle::paintEvent(QPaintEvent *event)
+void RhythmRectangle::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing);

@@ -169,7 +169,7 @@ void LEDVu::resizeEvent(QResizeEvent *event)
     _pixSize = createLedPixmap();
 }
 
-void LEDVu::paintEvent(QPaintEvent *event)
+void LEDVu::paintEvent(QPaintEvent *)
 {
     int ledVl = _ledCount * _vl / _absVl;
     ledVl = _ledCount - ledVl;

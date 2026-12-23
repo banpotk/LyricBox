@@ -12,6 +12,8 @@ AboutDialog::AboutDialog(QWidget *parent) :
     ui->lbVersion->setText(VER_FILEVERSION_STR);
 
     QString version = QT_VERSION_STR;
+    ui->lbOSinfo->setText("OS : "+ QSysInfo::prettyProductName());
+    ui->lbCPUinfo->setText("Architecture : "+ QSysInfo::currentCpuArchitecture());
     ui->lbQtVer->setText("Using Qt version " + version);
     ui->lbCopyright->setText(VER_LEGALCOPYRIGHT_STR);
 }

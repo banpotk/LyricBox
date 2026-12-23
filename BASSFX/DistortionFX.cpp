@@ -18,13 +18,6 @@ void DistortionFX::setGain(float g)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_DISTORTION dis;
-    if (BASS_FXGetParameters(fx, &dis))
-    {
-        dis.fGain = fGain;
-        BASS_FXSetParameters(fx, &dis);
-    }
 }
 
 void DistortionFX::setEdge(float e)
@@ -33,13 +26,6 @@ void DistortionFX::setEdge(float e)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_DISTORTION dis;
-    if (BASS_FXGetParameters(fx, &dis))
-    {
-        dis.fEdge = fEdge;
-        BASS_FXSetParameters(fx, &dis);
-    }
 }
 
 void DistortionFX::setPostEQCenterFrequency(float p)
@@ -48,13 +34,6 @@ void DistortionFX::setPostEQCenterFrequency(float p)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_DISTORTION dis;
-    if (BASS_FXGetParameters(fx, &dis))
-    {
-        dis.fPostEQCenterFrequency = fPostEQCenterFrequency;
-        BASS_FXSetParameters(fx, &dis);
-    }
 }
 
 void DistortionFX::setPostEQBandwidth(float p)
@@ -63,13 +42,6 @@ void DistortionFX::setPostEQBandwidth(float p)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_DISTORTION dis;
-    if (BASS_FXGetParameters(fx, &dis))
-    {
-        dis.fPostEQBandwidth = fPostEQBandwidth;
-        BASS_FXSetParameters(fx, &dis);
-    }
 }
 
 void DistortionFX::setPreLowpassCutoff(float p)
@@ -78,13 +50,6 @@ void DistortionFX::setPreLowpassCutoff(float p)
 
     if (!_on && stream == 0)
         return;
-
-    BASS_DX8_DISTORTION dis;
-    if (BASS_FXGetParameters(fx, &dis))
-    {
-        dis.fPreLowpassCutoff = fPreLowpassCutoff;
-        BASS_FXSetParameters(fx, &dis);
-    }
 }
 
 QList<float> DistortionFX::params()
@@ -135,24 +100,6 @@ void DistortionFX::setBypass(bool b)
 
     if (stream == 0)
         return;
-
-    if (_on)
-    {
-        fx = BASS_ChannelSetFX(stream, BASS_FX_DX8_DISTORTION, priority);
-
-        BASS_DX8_DISTORTION dis;
-        dis.fGain = fGain;
-        dis.fEdge = fEdge;
-        dis.fPostEQCenterFrequency = fPostEQCenterFrequency;
-        dis.fPostEQBandwidth = fPostEQBandwidth;
-        dis.fPreLowpassCutoff = fPreLowpassCutoff;
-
-        BASS_FXSetParameters(fx, &dis);
-    }
-    else
-    {
-        BASS_ChannelRemoveFX(stream, fx);
-    }
 }
 
 void DistortionFX::reset()
@@ -162,4 +109,32 @@ void DistortionFX::reset()
     setPostEQCenterFrequency(2400.0f);
     setPostEQBandwidth(2400.0f);
     setPreLowpassCutoff(8000.0f);
+}
+
+#include <cmath>
+
+void DistortionFX::setSampleRate(double sampleRate)
+{
+    mSr = sampleRate;
+    mPreLP.reset();
+    mPostEQ.reset();
+}
+
+void DistortionFX::processBlock(float *left, float *right, int len)
+{
+    // Pre lowpass -> waveshape (edge controls drive) -> post peaking EQ.
+    mPreLP.setLowpass(mSr, fPreLowpassCutoff, 0.707);
+    double bwQ = (fPostEQBandwidth > 1.0f) ? (fPostEQCenterFrequency / fPostEQBandwidth) : 1.0;
+    if (bwQ < 0.1) bwQ = 0.1;
+    mPostEQ.setPeaking(mSr, fPostEQCenterFrequency, 6.0, bwQ);
+
+    double drive = 1.0 + (fEdge / 100.0) * 50.0;    // edge 0..100 -> harder clipping
+    double pre   = std::pow(10.0, fGain / 20.0);     // gain dB (usually negative)
+
+    mPreLP.process(left, right, len);
+    for (int i = 0; i < len; i++) {
+        left[i]  = (float)std::tanh(left[i]  * drive) * (float)pre;
+        right[i] = (float)std::tanh(right[i] * drive) * (float)pre;
+    }
+    mPostEQ.process(left, right, len);
 }

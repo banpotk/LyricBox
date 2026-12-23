@@ -26,9 +26,6 @@ public:
     explicit SynthMixerDialog(QWidget *parent = 0, MainWindow *mainWin = 0);//, MainWindow *mainWin = 0);
     ~SynthMixerDialog();
 
-    #ifndef __linux__
-    void setVSTVendorMenu();
-    #endif
     void setFXToSynth();
     InstCh* mixChannel(InstrumentType t);
     QMap<InstrumentType, InstCh *> mixChannelMap();
@@ -55,13 +52,11 @@ private slots:
     void byPassFX(InstrumentType type, int fxIndex, bool bypass);
     void showFxDialog(InstrumentType type, int fxIndex);
     void showFXRemoveMenu(InstrumentType type, int fxIndex, const QPoint &pos);
-    void showVSTiDialog(InstrumentType vstiIndexType);
     void removeFX();
 
     void on_btnMenu_clicked();
     void showBusDlg();
     void showSpeakersDlg();
-    void showVSTDirsDlg();
     void showVuDlg();
     void resetChannel();
     void toggleWindowParent();
@@ -84,8 +79,6 @@ private:
 
     QMap<InstrumentType, InstCh*> chInstMap;
 
-    QList<QMenu*> vstVendorMenus;
-    QSignalMapper signalVstActionMapper;
     QSignalMapper signalBusActionMapper;
     QSignalMapper *signalBFXActionMapper = nullptr;
 

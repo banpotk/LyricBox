@@ -1,0 +1,168 @@
+# Flatpak manifest for LyricBox (Linux / Qt6 / FluidSynth + LV2/LADSPA).
+#
+# Build (from the repo root, after installing the runtime + flatpak-builder):
+#   flatpak install -y flathub org.kde.Platform//6.10 org.kde.Sdk//6.10
+#   flatpak-builder --user --install --force-clean build-flatpak \
+#       flatpak/com.itcountrythai.LyricBox.yml
+#   flatpak run com.itcountrythai.LyricBox
+#
+# The lilv/serd/sord/sratom/zix and fluidsynth stacks are NOT in the KDE
+# runtime, so they are built here as modules. Versions match this dev box;
+# bump the versions and archive checksums as upstream releases move.
+app-id: com.itcountrythai.LyricBox
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: LyricBox
+
+finish-args:
+  # Windowing
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Audio: PulseAudio/PipeWire socket (fluidsynth pulseaudio driver + `pactl`)
+  - --socket=pulseaudio
+  # Soundfonts (.sf2/.sf3) and karaoke song folders live anywhere the user
+  # points the app at (NCN/HNK/KAR paths, external drives) -> full host FS.
+  - --filesystem=host
+  # Where hosted LV2/LADSPA plugins are looked up (bundled + the optional
+  # LinuxAudio.Plugins extension mounted below).
+  - --env=LV2_PATH=/app/extensions/Plugins/lv2:/app/lib/lv2:/usr/lib/lv2
+  - --env=LADSPA_PATH=/app/extensions/Plugins/ladspa:/app/lib/ladspa:/usr/lib/ladspa
+
+# Optional: expose the freedesktop LinuxAudio LV2/LADSPA plugin sets inside the
+# sandbox (Calf, LSP, SWH, x42, ...). Optional because the core soundfont
+# playback works without any external plugin. Install e.g.:
+#   flatpak install flathub org.freedesktop.LinuxAudio.Plugins.swh//25.08
+# NOTE: the `version` below MUST match the freedesktop base of the runtime
+# above (KDE 6.10 -> 25.08, which is what this box already has installed).
+add-extensions:
+  org.freedesktop.LinuxAudio.Plugins:
+    directory: extensions/Plugins
+    version: '25.08'
+    add-ld-path: lib
+    merge-dirs: lv2;ladspa;dssi;vst;vst3;lxvst
+    subdirectories: true
+    no-autodownload: true
+    autodelete: false
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - /share/man
+  - /share/doc
+  - '*.a'
+  - '*.la'
+
+modules:
+  # LV2 headers and specifications required by sratom and lilv (not in KDE SDK).
+  - name: lv2
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocs=disabled
+      - -Dplugins=disabled
+    sources:
+      - type: archive
+        url: https://lv2plug.in/spec/lv2-1.18.10.tar.xz
+        sha256: 78c51bcf21b54e58bb6329accbb4dae03b2ed79b520f9a01e734bd9de530953f
+
+  # ---- lilv plugin-hosting stack (drobilla, meson) ----
+  # Public release archives avoid GitLab authentication and pin the sources.
+  - name: zix
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Dbenchmarks=disabled
+      - -Ddocs=disabled
+    sources:
+      - type: archive
+        url: https://download.drobilla.net/zix-0.6.2.tar.xz
+        sha256: 4bc771abf4fcf399ea969a1da6b375f0117784f8fd0e2db356a859f635f616a7
+
+  - name: serd
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocs=disabled
+      - -Dtools=disabled
+    sources:
+      - type: archive
+        url: https://download.drobilla.net/serd-0.32.8.tar.xz
+        sha256: f47259bc38ba553b0deb8b6dab6b5b73d3630469a7c9439ccdca80e06d7c1ece
+
+  - name: sord
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocs=disabled
+      - -Dtools=disabled
+    sources:
+      - type: archive
+        url: https://download.drobilla.net/sord-0.16.22.tar.xz
+        sha256: bb23b34b216579136795d518cffa73d91cf205594ce9accebfd408afb839173f
+
+  - name: sratom
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocs=disabled
+    sources:
+      - type: archive
+        url: https://download.drobilla.net/sratom-0.6.22.tar.xz
+        sha256: 0209b7d0f22c96abb416722ed735b0933be47931ecff4aa4b26ded7760b4f252
+
+  - name: lilv
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocs=disabled
+      - -Dtools=disabled
+      - -Dbindings_py=disabled
+    sources:
+      - type: archive
+        url: https://download.drobilla.net/lilv-0.24.24.tar.xz
+        sha256: 6bb6be9f88504176d0642f12de809b2b9e2dc55621a68adb8c7edb99aefabb4f
+
+  # ---- FluidSynth audio backend (cmake) ----
+  - name: fluidsynth
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -Denable-pulseaudio=ON
+      - -Denable-pipewire=ON
+      - -Denable-jack=OFF
+      - -Denable-sdl2=OFF
+      - -Denable-readline=OFF
+      - -Denable-libinstpatch=OFF
+      - -Denable-network=OFF
+      - -Denable-dbus=OFF
+    sources:
+      - type: git
+        url: https://github.com/FluidSynth/fluidsynth.git
+        tag: v2.5.4
+
+  # ---- LyricBox itself (qmake) ----
+  - name: lyricbox
+    buildsystem: simple
+    build-commands:
+      # The HNK mode gate is source-root-relative, matching the C++ include.
+      - qmake6 LyricBox.pro
+      - make -j${FLATPAK_BUILDER_N_JOBS:-4}
+      - install -Dm755 LyricBox /app/bin/LyricBox
+      - install -Dm644 flatpak/com.itcountrythai.LyricBox.desktop
+        /app/share/applications/com.itcountrythai.LyricBox.desktop
+      - install -Dm644 flatpak/com.itcountrythai.LyricBox.metainfo.xml
+        /app/share/metainfo/com.itcountrythai.LyricBox.metainfo.xml
+      - install -Dm644 Icons/App/icon.png
+        /app/share/icons/hicolor/512x512/apps/com.itcountrythai.LyricBox.png
+      - install -Dm644 Icons/App/icon.svg
+        /app/share/icons/hicolor/scalable/apps/com.itcountrythai.LyricBox.svg
+      # Mount point for the optional LinuxAudio.Plugins extension.
+      - mkdir -p /app/extensions/Plugins
+    sources:
+      - type: dir
+        path: ..
