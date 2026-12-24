@@ -21,7 +21,13 @@ void loadSoundfonts(QSplashScreen *splash, MidiSynthesizer *synth);
 
 int main(int argc, char *argv[])
 {
-    QApplication a(argc, argv); 
+#ifdef __linux__
+    // ใช้ไดอะล็อกเปิด/เลือกไฟล์-โฟลเดอร์ของระบบ (GNOME/KDE ผ่าน xdg-desktop-portal)
+    // แทนไดอะล็อกของ Qt เอง — ต้องตั้งก่อนสร้าง QApplication และเฉพาะตอนมี D-Bus session
+    if (qgetenv("QT_QPA_PLATFORMTHEME").isEmpty() && !qgetenv("DBUS_SESSION_BUS_ADDRESS").isEmpty())
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
+    QApplication a(argc, argv);
 
     QCoreApplication::setApplicationName(VER_PRODUCTNAME_STR);
     QCoreApplication::setApplicationVersion(VER_FILEVERSION_STR);

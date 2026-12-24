@@ -26,6 +26,8 @@ finish-args:
   # Soundfonts (.sf2/.sf3) and karaoke song folders live anywhere the user
   # points the app at (NCN/HNK/KAR paths, external drives) -> full host FS.
   - --filesystem=host
+  # System file/folder dialogs via xdg-desktop-portal (QT_QPA_PLATFORMTHEME=xdgdesktopportal)
+  - --talk-name=org.freedesktop.portal.Desktop
   # Where hosted LV2/LADSPA plugins are looked up (bundled + the optional
   # LinuxAudio.Plugins extension mounted below).
   - --env=LV2_PATH=/app/extensions/Plugins/lv2:/app/lib/lv2:/usr/lib/lv2

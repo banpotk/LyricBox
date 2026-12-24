@@ -574,6 +574,29 @@ copy_qt_plugins() {
     [ -f "$dest/libqwayland.so" ] \
         || warn "ไม่พบ libqwayland.so ใน sandbox — บน Wayland ล้วนอาจต้องพึ่ง XWayland"
 
+    # platformtheme แบบ xdgdesktopportal: ทำให้ QFileDialog ใช้ไดอะล็อกเปิดไฟล์/
+    # เลือกโฟลเดอร์ของระบบผู้ใช้ (GNOME/KDE ผ่าน xdg-desktop-portal) แทนของ Qt เอง
+    # (main.cpp ตั้ง QT_QPA_PLATFORMTHEME=xdgdesktopportal ให้เมื่อมี D-Bus session)
+    local tdest="$APPDIR/usr/plugins/platformthemes"
+    if [ ! -f "$tdest/libqxdgdesktopportal.so" ]; then
+        mkdir -p "$tdest"
+        flatpak run --command=bash \
+            --filesystem="$REPO":rw \
+            "$SANDBOX" -c "
+                for d in /usr/lib/plugins/platformthemes \
+                         /usr/lib/qt6/plugins/platformthemes \
+                         /usr/lib64/plugins/platformthemes \
+                         /usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes; do
+                    if [ -f \"\$d/libqxdgdesktopportal.so\" ]; then
+                        cp \"\$d/libqxdgdesktopportal.so\" '$tdest/' && echo \"เติม libqxdgdesktopportal.so จาก \$d\"
+                        break
+                    fi
+                done
+            " || warn "เติม libqxdgdesktopportal.so ไม่สำเร็จ (ไดอะล็อกไฟล์จะใช้ของ Qt เอง)"
+    fi
+    [ -f "$tdest/libqxdgdesktopportal.so" ] \
+        || warn "ไม่พบ libqxdgdesktopportal.so — ไดอะล็อกเปิดไฟล์/โฟลเดอร์จะไม่เป็นของระบบผู้ใช้"
+
     # shell-integration ของ Wayland (xdg-shell ฯลฯ): ไม่มีตัวนี้ Qt จะโหลด
     # แพลตฟอร์ม wayland ไม่สำเร็จแล้วตกไปใช้ xcb/XWayland แทน
     local sdest="$APPDIR/usr/plugins/wayland-shell-integration"
