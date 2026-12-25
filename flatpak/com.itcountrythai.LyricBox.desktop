@@ -9,4 +9,4 @@ Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 Keywords=karaoke;midi;ncn;emk;hnk;soundfont;thai;
 StartupNotify=true
-StartupWMClass=LyricBox
+StartupWMClass=com.itcountrythai.LyricBox

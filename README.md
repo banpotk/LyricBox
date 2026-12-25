@@ -92,7 +92,7 @@
 
 ### ดาวน์โหลดไฟล์พร้อมใช้
 
-ดาวน์โหลดไฟล์โปรแกรมรุ่นวางจำหน่ายได้จากหน้า [Releases](https://git.itcountrythai.com/itcountry/LyricBox/releases) แตกไฟล์แล้วดับเบิลคลิกไฟล์ `LyricBox` เพื่อเปิดใช้งานได้เลย
+ดาวน์โหลดไฟล์โปรแกรมรุ่นวางจำหน่ายได้จากหน้า [Releases](releases) แตกไฟล์แล้วดับเบิลคลิกไฟล์ `LyricBox` เพื่อเปิดใช้งานได้เลย
 
 ### คอมไพล์จากซอร์สโค้ด (Linux)
 
@@ -103,7 +103,7 @@
 ```
 sudo apt install qtbase5-dev qt5-qmake build-essential pkg-config \
                  libfluidsynth-dev libasound2-dev liblilv-dev
-git clone https://git.itcountrythai.com/itcountry/LyricBox
+git clone https://github.com/banpotk/LyricBox/
 cd LyricBox
 mkdir build && cd build
 qmake ../LyricBox.pro

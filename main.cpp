@@ -33,6 +33,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(VER_FILEVERSION_STR);
     QCoreApplication::setOrganizationName(VER_COMPANYNAME_STR);
     QCoreApplication::setOrganizationDomain(VER_COMPANYDOMAIN_STR);
+    // ต้องตรงกับชื่อไฟล์ .desktop (AppImage + Flatpak) ไม่งั้น GNOME จับคู่หน้าต่างกับไอคอน/ชื่อแอปไม่ได้
+    a.setDesktopFileName("com.itcountrythai.LyricBox");
 
     registerMetaType();
 

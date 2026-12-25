@@ -45,6 +45,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.0.2" date="2026-12-25">
+      <description>
+        <p>System file/folder dialogs via xdg-desktop-portal; fix GNOME launcher icon/name (app_id).</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-12">
       <description>
         <p>Linux port: FluidSynth backend, LV2/LADSPA hosting, Qt6, system theme.</p>

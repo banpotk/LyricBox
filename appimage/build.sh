@@ -678,26 +678,28 @@ assemble_and_package() {
     # ไอคอน + desktop entry + AppRun
     # เก็บทั้ง SVG (คมตอนขยาย) และ PNG (appimagetool ต้องใช้ PNG ที่ชื่อตรงกับ
     # Icon= ใน .desktop เพื่อสร้าง .DirIcon ไม่งั้นมันเตือน/อาจปฏิเสธในอนาคต)
+    # ชื่อไฟล์ .desktop/ไอคอนใช้แบบ reverse-DNS ให้ตรงกับ app_id ที่โปรแกรมตั้ง
+    # (com.itcountrythai.LyricBox) ไม่งั้น GNOME หาไอคอน/ชื่อแอปจากหน้าต่างไม่เจอ
     if [ -f "$REPO/Icons/App/icon.svg" ]; then
-        cp "$REPO/Icons/App/icon.svg" "$APPDIR/LyricBox.svg"
+        cp "$REPO/Icons/App/icon.svg" "$APPDIR/com.itcountrythai.LyricBox.svg"
     fi
     if [ -f "$REPO/Icons/App/icon.png" ]; then
-        cp "$REPO/Icons/App/icon.png" "$APPDIR/LyricBox.png"
+        cp "$REPO/Icons/App/icon.png" "$APPDIR/com.itcountrythai.LyricBox.png"
     fi
 
-    cat > "$APPDIR/LyricBox.desktop" <<EOF
+    cat > "$APPDIR/com.itcountrythai.LyricBox.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=LyricBox
 GenericName=Karaoke MIDI Player
 Comment=Thai karaoke MIDI player (NCN/EMK/HNK) with a software synth
 Exec=LyricBox
-Icon=LyricBox
+Icon=com.itcountrythai.LyricBox
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 Keywords=karaoke;midi;ncn;emk;hnk;soundfont;thai;
 StartupNotify=true
-StartupWMClass=LyricBox
+StartupWMClass=com.itcountrythai.LyricBox
 EOF
 
     cat > "$APPDIR/AppRun" <<'EOF'

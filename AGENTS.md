@@ -13,7 +13,7 @@ Canonical builds run inside the Flatpak sandbox `org.kde.Sdk/x86_64/6.10` (Qt 6.
 ```
 
 - `LyricBox.pro`: explicit source list (no wildcards), C++17, `core gui sql widgets`, `PKGCONFIG += alsa fluidsynth lilv-0`, `DEFINES += RTMIDI_API_ALSA`. HNK/EMK/SMD/MKK are `exists()`-guarded blocks; EMK/SMD/MKK add `-lz`.
-- Version lives in `version.h` (`VER_FILEVERSION_STR` = "1.0.0"). Bump both when releasing.
+- Version lives in `version.h` (`VER_FILEVERSION_STR` = "1.0.2"). Bump both when releasing.
 - AppImage uses a static type2 runtime via `appimagetool --runtime-file` → no `libfuse2` needed on target.
 
 ## Project layout
