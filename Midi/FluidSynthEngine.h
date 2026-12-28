@@ -97,8 +97,8 @@ public:
     int bufferMs() const { return mBufferMs; }
 
     // Performance Mode (Settings checkbox): on = weak-machine tuning in
-    // open() (linear interpolation, polyphony 64, physical-core render
-    // threads); off = quality defaults (cubic, polyphony 256, logical
+    // open() (linear interpolation, polyphony 128, physical-core render
+    // threads); off = quality defaults (4th-order, polyphony 256, logical
     // cores). Until set explicitly, auto-on for <=4-thread machines.
     // Applied at synth creation (next open()).
     void setPerformanceMode(bool on) { mPerformanceMode = on; mPerformanceModeSet = true; }

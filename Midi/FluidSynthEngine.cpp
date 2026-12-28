@@ -70,13 +70,17 @@ bool FluidSynthEngine::open(bool startDriver)
     // Performance Mode (Settings checkbox; auto-on for <=4 logical threads):
     // crackle on such machines is per-block render time blowing the period
     // deadline during dense passages, not average CPU. Three levers:
-    //  - interpolation cubic->linear (the per-voice sample interpolation cost)
-    //  - polyphony cap 256->64 (bounds worst-case voices in one block; measured
-    //    on Atom N570: avg block render 13.8ms->9.9ms, over-deadline blocks
-    //    18->~0 per minute vs the old cubic/256/4-thread settings)
+    //  - interpolation 4th-order->linear via fluid_synth_set_interp_method()
+    //    below (FluidSynth 2.3.4 has no "synth.interpolation" setting —
+    //    setstr on it silently did nothing) — per-voice interpolation cost
+    //  - polyphony cap 256->128 (bounds worst-case voices in one block).
+    //    64/96 were tested and audibly STEAL sustained voices in dense
+    //    passages (notes cut off); 128 showed no stealing in the same test.
+    //    On Atom N570 the old settings rendered 13.8ms/block avg with 18
+    //    over-deadline blocks/min; the tuned set runs ~9-12ms with ~0.
     //  - cpu-cores = PHYSICAL cores (SMT siblings add barrier sync jitter and
     //    steal cycles from each other; each worker also needs >=8 voices)
-    // Strong machines keep cubic interpolation and logical-core threading.
+    // Quality mode keeps 4th-order interpolation and logical-core threading.
     const int logical = qMax(1, static_cast<int>(std::thread::hardware_concurrency()));
     const bool weak = mPerformanceModeSet ? mPerformanceMode : (logical <= 4);
     auto physicalCores = [&]() {
@@ -101,11 +105,9 @@ bool FluidSynthEngine::open(bool startDriver)
         if (c >= 1) cores = qBound(1, c, 16);
     }
     fluid_settings_setint(mSettings, "synth.cpu-cores", cores);
-    fluid_settings_setstr(mSettings, "synth.interpolation", weak ? "linear" : "cubic");
     if (weak)
-        fluid_settings_setint(mSettings, "synth.polyphony", 64);
-    if (const char *v = std::getenv("LYRICBOX_SYNTH_INTERP"))
-        fluid_settings_setstr(mSettings, "synth.interpolation", v);
+        fluid_settings_setint(mSettings, "synth.polyphony", 128);
+    const char *interpEnv = std::getenv("LYRICBOX_SYNTH_INTERP");
     if (const char *v = std::getenv("LYRICBOX_SYNTH_POLYPHONY")) {
         int p = std::atoi(v);
         if (p >= 1) fluid_settings_setint(mSettings, "synth.polyphony", p);
@@ -123,6 +125,20 @@ bool FluidSynthEngine::open(bool startDriver)
         mSettings = nullptr;
         return false;
     }
+
+    // Interpolation method (API, not a setting — see comment above):
+    // Performance = linear (cheap), Quality = 4th-order (FluidSynth default).
+    // Env override accepts none|linear|cubic|4thorder|7thorder.
+    int interp = weak ? FLUID_INTERP_LINEAR : FLUID_INTERP_4THORDER;
+    if (interpEnv) {
+        if (std::strcmp(interpEnv, "none") == 0) interp = FLUID_INTERP_NONE;
+        else if (std::strcmp(interpEnv, "linear") == 0) interp = FLUID_INTERP_LINEAR;
+        else if (std::strcmp(interpEnv, "cubic") == 0) interp = FLUID_INTERP_4THORDER; // no FLUID_INTERP_CUBIC in 2.3.4 enum
+        else if (std::strcmp(interpEnv, "4thorder") == 0) interp = FLUID_INTERP_4THORDER;
+        else if (std::strcmp(interpEnv, "7thorder") == 0) interp = FLUID_INTERP_7THORDER;
+    }
+    for (int ch = 0; ch < CHANNEL_COUNT; ch++)
+        fluid_synth_set_interp_method(mSynth, ch, interp);
 
     setupChannels();
 

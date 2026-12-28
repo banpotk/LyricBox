@@ -173,27 +173,48 @@ stage_deps() {
     rm -rf "$STAGE"
     mkdir -p "$STAGE/usr/include" "$STAGE/usr/lib/pkgconfig"
 
-    local inc lib
+    # ถ้ามี FluidSynth 2.6.4 ที่บิลด์ไว้ใน tool cache ให้ใช้ก่อนไลบรารีของโฮสต์ (2.3.4)
+    if [ -f "$TOOL_CACHE/fluidsynth-2.6.4/lib/pkgconfig/fluidsynth.pc" ]; then
+        export PKG_CONFIG_PATH="$TOOL_CACHE/fluidsynth-2.6.4/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+        log "ใช้ FluidSynth จาก tool cache: $TOOL_CACHE/fluidsynth-2.6.4"
+    fi
+
+    # include/lib แยกตามแพ็กเกจ: prefix แยก (เช่น FluidSynth 2.6.4 ใน cache) ไม่มี
+    # เฮดเดอร์/ไลบรารีของ lilv ฯลฯ ปนอยู่ — ห้ามสมมติว่าโฟลเดอร์เดียวกัน
+    local inc lib lilvinc lv2inc ipinc
     inc="$(pkg-config --variable=includedir fluidsynth 2>/dev/null || true)"
     lib="$(pkg-config --variable=libdir fluidsynth 2>/dev/null || true)"
     [ -n "$inc" ] && [ -d "$inc" ] || inc=/usr/include
     [ -n "$lib" ] && [ -d "$lib" ] || { [ -d /usr/lib64 ] && lib=/usr/lib64 || lib=/usr/lib/x86_64-linux-gnu; }
+    lilvinc="$(pkg-config --variable=includedir lilv-0 2>/dev/null || true)"; [ -d "$lilvinc/lilv-0" ] || lilvinc="$inc"
+    lv2inc="$(pkg-config --variable=includedir lv2 2>/dev/null || true)"; [ -d "$lv2inc/lv2" ] || lv2inc="$inc"
+    ipinc="$(pkg-config --variable=includedir libinstpatch-1.0 2>/dev/null || true)"; [ -d "$ipinc/libinstpatch-2" ] || ipinc="$inc"
 
     # เฮดเดอร์
     cp -a "$inc/fluidsynth" "$inc/fluidsynth.h" "$STAGE/usr/include/" 2>/dev/null \
         || warn "ไม่พบเฮดเดอร์ fluidsynth ใน $inc"
-    cp -a "$inc/lilv-0" "$STAGE/usr/include/" 2>/dev/null || true
-    cp -a "$inc/lv2" "$inc/lv2.h" "$STAGE/usr/include/" 2>/dev/null || true
-    cp -a "$inc/libinstpatch-2" "$STAGE/usr/include/" 2>/dev/null || true
+    cp -a "$lilvinc/lilv-0" "$STAGE/usr/include/" 2>/dev/null || true
+    cp -a "$lv2inc/lv2" "$lv2inc/lv2.h" "$STAGE/usr/include/" 2>/dev/null || true
+    cp -a "$ipinc/libinstpatch-2" "$STAGE/usr/include/" 2>/dev/null || true
 
-    # ห้องสมุด (ตาม soname จริง; ลิงก์ .so สำหรับลิงเกอร์)
-    local l
+    # ห้องสมุด (ตาม soname จริง; ลิงก์ .so สำหรับลิงเกอร์) — ค้นจาก libdir ของทุกแพ็กเกจ + ไดเรกทอรีระบบ
+    local l d found
+    local libdirs="$lib"
+    for p in lilv-0 serd-0 sord-0 sratom-0 zix-0 libinstpatch-1.0; do
+        d="$(pkg-config --variable=libdir "$p" 2>/dev/null || true)"
+        [ -n "$d" ] && [ -d "$d" ] && libdirs="$libdirs $d"
+    done
+    libdirs="$libdirs /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib"
     for l in libfluidsynth.so.3 liblilv-0.so.0 libinstpatch-1.0.so.2 \
              libserd-0.so.0 libsord-0.so.0 libsratom-0.so.0 libzix-0.so.0; do
-        if [ -e "$lib/$l" ]; then
-            cp -L "$lib/$l" "$STAGE/usr/lib/"
+        found=""
+        for d in $libdirs; do
+            [ -e "$d/$l" ] && { found="$d/$l"; break; }
+        done
+        if [ -n "$found" ]; then
+            cp -L "$found" "$STAGE/usr/lib/"
         else
-            warn "ไม่พบ $l ใน $lib (ถ้าบิลด์พัง ให้ตรวจแพ็กเกจพัฒนา)"
+            warn "ไม่พบ $l ในไดเรกทอรีไลบรารีที่ค้น (ถ้าบิลด์พัง ให้ตรวจแพ็กเกจพัฒนา)"
         fi
     done
     ln -sf libfluidsynth.so.3 "$STAGE/usr/lib/libfluidsynth.so"
@@ -208,7 +229,7 @@ includedir=\${prefix}/include
 
 Name: FluidSynth
 Description: Software SoundFont synth
-Version: 2.3.4
+Version: $(pkg-config --modversion fluidsynth 2>/dev/null || echo 2.3.4)
 Libs: -L\${libdir} -lfluidsynth
 Cflags: -I\${includedir}
 EOF
