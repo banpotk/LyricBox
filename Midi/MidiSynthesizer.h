@@ -63,6 +63,12 @@ public:
     void setSoundfontVolume(int sfIndex, float sfvl);
     bool isLoadAllSoundfont() { return sfLoadAll; }
     void setLoadAllSoundfont(bool loadAll);
+    // Audio buffer length (ms, Settings "SynthBuffer"); applied at next open().
+    void setBufferMs(int ms);
+    int bufferMs();
+    // Performance Mode (Settings checkbox); applied at next open().
+    void setPerformanceMode(bool on);
+    bool performanceMode();
 
     // std::vector<int> size 129
     //      1-128 all intrument
@@ -132,9 +138,6 @@ public:
     // ------------------------------------------
 
 
-    bool isUseFloattingPoint() { return useFloat; }
-    void setUsetFloattingPoint(bool use);
-
     bool isUseFXRC() { return useFX; }
     void setUseFXRC(bool use);
 
@@ -193,7 +196,6 @@ private:
     bool useSolo = false;
 
     int defaultDev = 1;
-    bool useFloat = true;
     bool useFX = false;
     bool sfLoadAll = false;
 

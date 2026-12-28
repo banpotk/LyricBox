@@ -2,6 +2,13 @@
 
 #include <fluidsynth.h>
 #include <cstring>
+#include <thread>
+#include <cstdlib>
+#include <cstdio>
+#include <chrono>
+#include <QDir>
+#include <QFile>
+#include <QSet>
 
 FluidSynthEngine::FluidSynthEngine()
 {
@@ -27,7 +34,12 @@ FluidSynthEngine::FluidSynthEngine()
     mChInst[9] = InstrumentType::PercussionEtc;
 
     for (int i = 0; i < 128; i++) mProgSf[i] = 0;
-    for (int i = 0; i < BUCKET_COUNT; i++) mDrumSf[i] = 0;
+    for (int i = 0; i < BUCKET_COUNT; i++) {
+        mDrumSf[i] = 0;
+        mAppliedSlot[i] = -1;
+        mAppliedBank[i] = -1;
+        mAppliedProg[i] = -1;
+    }
 
     // fx scratch: 2 channels (reverb/chorus disabled, but process() wants buffers)
     mFxData.assign(2 * 1, 0.0f);
@@ -39,6 +51,14 @@ FluidSynthEngine::~FluidSynthEngine()
     close();
 }
 
+bool FluidSynthEngine::performanceMode() const
+{
+    if (mPerformanceModeSet)
+        return mPerformanceMode;
+    // Auto: <=4 logical threads (e.g. Atom netbooks) defaults to Performance.
+    return static_cast<int>(std::thread::hardware_concurrency()) <= 4;
+}
+
 bool FluidSynthEngine::open(bool startDriver)
 {
     if (mOpened)
@@ -46,6 +66,50 @@ bool FluidSynthEngine::open(bool startDriver)
 
     mSettings = new_fluid_settings();
     fluid_settings_setnum(mSettings, "synth.sample-rate", 44100);
+
+    // Performance Mode (Settings checkbox; auto-on for <=4 logical threads):
+    // crackle on such machines is per-block render time blowing the period
+    // deadline during dense passages, not average CPU. Three levers:
+    //  - interpolation cubic->linear (the per-voice sample interpolation cost)
+    //  - polyphony cap 256->64 (bounds worst-case voices in one block; measured
+    //    on Atom N570: avg block render 13.8ms->9.9ms, over-deadline blocks
+    //    18->~0 per minute vs the old cubic/256/4-thread settings)
+    //  - cpu-cores = PHYSICAL cores (SMT siblings add barrier sync jitter and
+    //    steal cycles from each other; each worker also needs >=8 voices)
+    // Strong machines keep cubic interpolation and logical-core threading.
+    const int logical = qMax(1, static_cast<int>(std::thread::hardware_concurrency()));
+    const bool weak = mPerformanceModeSet ? mPerformanceMode : (logical <= 4);
+    auto physicalCores = [&]() {
+        QSet<QString> seen;
+        const QDir sys("/sys/devices/system/cpu");
+        for (const QString &cpu : sys.entryList(QStringList{"cpu[0-9]*"}, QDir::Dirs)) {
+            auto readAll = [&](const char *name) {
+                QFile f(sys.filePath(cpu + "/topology/" + name));
+                return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+            };
+            const QString core = readAll("core_id");
+            if (!core.isEmpty())
+                seen.insert(readAll("physical_package_id") + ":" + core);
+        }
+        return seen.isEmpty() ? logical : seen.size();
+    };
+    int cores = weak ? qBound(1, physicalCores(), 8) : qBound(1, logical, 8);
+    // Env overrides for weak-hardware tuning/testing (optional, undocumented):
+    // LYRICBOX_SYNTH_CORES / _INTERP (none|linear|cubic) / _POLYPHONY.
+    if (const char *v = std::getenv("LYRICBOX_SYNTH_CORES")) {
+        int c = std::atoi(v);
+        if (c >= 1) cores = qBound(1, c, 16);
+    }
+    fluid_settings_setint(mSettings, "synth.cpu-cores", cores);
+    fluid_settings_setstr(mSettings, "synth.interpolation", weak ? "linear" : "cubic");
+    if (weak)
+        fluid_settings_setint(mSettings, "synth.polyphony", 64);
+    if (const char *v = std::getenv("LYRICBOX_SYNTH_INTERP"))
+        fluid_settings_setstr(mSettings, "synth.interpolation", v);
+    if (const char *v = std::getenv("LYRICBOX_SYNTH_POLYPHONY")) {
+        int p = std::atoi(v);
+        if (p >= 1) fluid_settings_setint(mSettings, "synth.polyphony", p);
+    }
     fluid_settings_setint(mSettings, "synth.midi-channels", CHANNEL_COUNT);
     fluid_settings_setint(mSettings, "synth.audio-channels", CHANNEL_COUNT);
     fluid_settings_setint(mSettings, "synth.audio-groups", CHANNEL_COUNT);
@@ -120,6 +184,13 @@ bool FluidSynthEngine::createDriver(int slot)
         fluid_settings_t *st = new_fluid_settings();
         fluid_settings_setnum(st, "synth.sample-rate", 44100);
         fluid_settings_setint(st, "synth.audio-channels", 1);
+        // Buffer length from Settings: total frames split over 4 periods.
+        // (FluidSynth's default period-size of 64 frames would call the render
+        // callback ~690x/sec and burn a large share of a weak CPU even idle.)
+        const int totalFrames = qBound(10, mBufferMs, 1000) * 44100 / 1000;
+        const int periodSize = qBound(128, totalFrames / 4, 8192);
+        fluid_settings_setint(st, "audio.period-size", periodSize);
+        fluid_settings_setint(st, "audio.periods", 4);
         return st;
     };
 
@@ -439,6 +510,12 @@ void FluidSynthEngine::applySoundfontMap()
 {
     if (!mSynth || mSoundfontIds.empty())
         return;
+    // Preset selection changes below; force applyChannelState to re-select.
+    for (int i = 0; i < BUCKET_COUNT; i++) {
+        mAppliedSlot[i] = -1;
+        mAppliedBank[i] = -1;
+        mAppliedProg[i] = -1;
+    }
     for (int t = 0; t < BUCKET_COUNT; t++) {
         bool isDrum = (t >= static_cast<int>(InstrumentType::BassDrum));
         if (isDrum)
@@ -479,7 +556,23 @@ void FluidSynthEngine::applyChannelState(int origCh, int busChan)
     // soundfont map. Already-sounding voices keep their captured preset, so
     // this is safe per-voice.
     int prog = mChProgram[origCh];
-    selectPreset(busChan, mProgSf[prog & 0x7F], mChBankMsb[origCh], prog);
+    const int slot = mProgSf[prog & 0x7F];
+    const int bank = mChBankMsb[origCh];
+    // Skip the (expensive, lock-contending) program select when this bucket
+    // already has exactly this preset: during dense passages the same preset
+    // would otherwise be re-selected on every single noteOn.
+    if (busChan >= 0 && busChan < BUCKET_COUNT
+        && mAppliedSlot[busChan] == slot
+        && mAppliedBank[busChan] == bank
+        && mAppliedProg[busChan] == prog) {
+        return;
+    }
+    selectPreset(busChan, slot, bank, prog);
+    if (busChan >= 0 && busChan < BUCKET_COUNT) {
+        mAppliedSlot[busChan] = slot;
+        mAppliedBank[busChan] = bank;
+        mAppliedProg[busChan] = prog;
+    }
 }
 
 void FluidSynthEngine::sendNoteOn(int ch, int note, int velocity)
@@ -683,6 +776,18 @@ void FluidSynthEngine::renderDevices(float *const *deviceL, float *const *device
 
     ensureScratch(len);
 
+    // No active voices: skip the synth render entirely (device buffers are
+    // already silent). fluid_synth_process over 48 groups is the dominant
+    // idle CPU cost on weak machines. Keep rendering briefly after the last
+    // voice dies so FX/reverb tails can ring out.
+    if (fluid_synth_get_active_voice_count(mSynth) > 0) {
+        mVoiceTailFrames = 22050;   // ~0.5 s at 44.1 kHz
+    } else if (mVoiceTailFrames > 0) {
+        mVoiceTailFrames -= len;
+    } else {
+        return;
+    }
+
     // fluid_synth_process() ADDS into the provided buffers; it does not clear
     // them. Since our scratch is reused across blocks, we must zero it first or
     // each block accumulates the previous one (endless note build-up).
@@ -784,6 +889,16 @@ int FluidSynthEngine::audioCallback(void *data, int len, int nfx, float **fx,
     Q_UNUSED(nfx) Q_UNUSED(fx)
     DevCtx *ctx = static_cast<DevCtx *>(data);
     FluidSynthEngine *self = ctx->self;
+
+    // Optional render-deadline stats (LYRICBOX_AUDIO_STATS=1): "over" counts
+    // blocks whose render took >90% of the block's playback duration — those
+    // are the ones that become audible crackle on weak CPUs.
+    static const bool stats = std::getenv("LYRICBOX_AUDIO_STATS") != nullptr;
+    static long stBlocks = 0, stOver = 0, stFrames = 0;
+    static double stSumMs = 0.0, stMaxMs = 0.0;
+    static int stVoicesMax = 0;
+    const auto stT0 = stats ? std::chrono::steady_clock::now()
+                            : std::chrono::steady_clock::time_point{};
     for (int c = 0; c < nout; c++)
         std::memset(out[c], 0, sizeof(float) * len);
 
@@ -801,6 +916,31 @@ int FluidSynthEngine::audioCallback(void *data, int len, int nfx, float **fx,
     }
 
     self->renderDevices(dL, dR, n, len);
+
+    if (stats) {
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - stT0).count();
+        const double budget = len * 1000.0 / 44100.0;
+        stBlocks++;
+        if (ms > budget * 0.9) stOver++;
+        stSumMs += ms;
+        if (ms > stMaxMs) stMaxMs = ms;
+        if (self->mSynth) {
+            int vc = fluid_synth_get_active_voice_count(self->mSynth);
+            if (vc > stVoicesMax) stVoicesMax = vc;
+        }
+        stFrames += len;
+        if (stFrames >= 44100 * 2) {
+            std::fprintf(stderr,
+                         "[audiostats] blocks=%ld over=%ld max=%.2fms avg=%.3fms budget=%.2fms voicesMax=%d\n",
+                         stBlocks, stOver, stMaxMs,
+                         stBlocks ? stSumMs / stBlocks : 0.0, budget, stVoicesMax);
+            std::fflush(stderr);
+            stBlocks = stOver = stFrames = 0;
+            stSumMs = stMaxMs = 0.0;
+            stVoicesMax = 0;
+        }
+    }
 
     // Push each secondary device's stereo mix (interleaved) into its ring buffer.
     for (int s = 1; s < n; s++) {

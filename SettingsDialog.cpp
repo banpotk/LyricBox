@@ -406,8 +406,11 @@ void SettingsDialog::initDeviceTab()
     }
 
     MidiSynthesizer *synth = player->midiSynthesizer();
-    ui->chbSynthFloat->setChecked(synth->isUseFloattingPoint());
     ui->chbSynthFx->setChecked(synth->isUseFXRC());
+    // Performance Mode: ค่าบันทึกไว้ถ้ามี ไม่งั้นค่าอัตโนมัติจาก engine (เครื่องอ่อน = ติ๊ก)
+    ui->chbPerformanceMode->setChecked(settings->contains("PerformanceMode")
+                                           ? settings->value("PerformanceMode").toBool()
+                                           : synth->performanceMode());
 
     // ค่า buffer ที่บันทึกไว้: แสดงทั้ง slider และ spin ให้ตรงกันก่อนต่อสัญญาณ
     {
@@ -420,8 +423,9 @@ void SettingsDialog::initDeviceTab()
     connect(ui->chbLockSnare, SIGNAL(toggled(bool)), this, SLOT(onChbLockSnareToggled(bool)));
     connect(ui->chbLockBass, SIGNAL(toggled(bool)), this, SLOT(onChbLockBassToggled(bool)));
 
-    connect(ui->chbSynthFloat, SIGNAL(toggled(bool)), this, SLOT(onChbFloatPointToggled(bool)));
     connect(ui->chbSynthFx, SIGNAL(toggled(bool)), this, SLOT(onChbUseFXToggled(bool)));
+    connect(ui->chbSynthFx, SIGNAL(toggled(bool)), this, SLOT(onChbUseFXToggled(bool)));
+    connect(ui->chbPerformanceMode, SIGNAL(toggled(bool)), this, SLOT(onChbPerformanceModeToggled(bool)));
     connect(ui->sliderBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSliderBufferValueChanged(int)));
     connect(ui->spinBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSpinBufferValueChanged(int)));
 }
@@ -937,19 +941,27 @@ void SettingsDialog::on_cbLockBass_activated(int index)
     settings->setValue("MidiLockBassNumber", index + 32);
 }
 
-void SettingsDialog::onChbFloatPointToggled(bool checked)
-{
-    if (mainWin->midiPlayer()->midiOutPortNumber() == -1)
-        mainWin->stop();
-
-    mainWin->midiPlayer()->midiSynthesizer()->setUsetFloattingPoint(checked);
-    settings->setValue("SynthFloatPoint", checked);
-}
-
 void SettingsDialog::onChbUseFXToggled(bool checked)
 {
     mainWin->midiPlayer()->midiSynthesizer()->setUseFXRC(checked);
     settings->setValue("SynthUseFXRC", checked);
+}
+
+void SettingsDialog::onChbPerformanceModeToggled(bool checked)
+{
+    MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
+    synth->setPerformanceMode(checked);
+
+    // ค่าใหม่มีผลตอนสร้าง synth เท่านั้น: หยุดเพลงถ้ากำลังเล่น แล้วเปิด synth ใหม่ (แบบแฮนเดิล buffer)
+    if (!mainWin->midiPlayer()->isPlayerStopped())
+        mainWin->stop();
+
+    if (synth->isOpened()) {
+        synth->close();
+        synth->open();
+    }
+
+    settings->setValue("PerformanceMode", checked);
 }
 
 void SettingsDialog::onSliderBufferValueChanged(int value)
@@ -960,6 +972,9 @@ void SettingsDialog::onSliderBufferValueChanged(int value)
     ui->spinBuffer->blockSignals(false);
 
     MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
+
+    // ให้ engine ใช้ค่าบัฟเฟอร์ใหม่ตั้งแต่รอบ open ครั้งนี้ (เดิมค่าถูกบันทึกเฉย ๆ)
+    synth->setBufferMs(value);
 
     if (!mainWin->midiPlayer()->isPlayerStopped())
         mainWin->stop();

@@ -6,10 +6,30 @@
 #include "Song.h"
 #include "SongDatabase.h"
 #include "Midi/MidiPlayer.h"
+#if __has_include("Midi/HNKFile.h")
 #include "Midi/HNKFile.h"
+#define have_hnk 1
+#else
+#define have_hnk 0
+#endif
+#if __has_include("Midi/EMKFile.h")
 #include "Midi/EMKFile.h"
+#define have_emk 1
+#else
+#define have_emk 0
+#endif
+#if __has_include("Midi/SMDFile.h")
 #include "Midi/SMDFile.h"
+#define have_smd 1
+#else
+#define have_smd 0
+#endif
+#if __has_include("Midi/MKKFile.h")
 #include "Midi/MKKFile.h"
+#define have_mkk 1
+#else
+#define have_mkk 0
+#endif
 #include "Widgets/LyricsWidget.h"
 
 
@@ -48,24 +68,44 @@ void MedleyLoader::run()
         _lyrWidget->setLyricsTemp(Utils::readLyrics(lyrPath),
             Utils::readCurFile(curPath, _player->midiFileTemp()->resorution()));
     }
+#if have_hnk || have_emk || have_smd || have_mkk
     else if (_song->songType() == "HNK" || _song->songType() == "EMK"
           || _song->songType() == "SMD" || _song->songType() == "MKK")
     {
         // Archive formats share the HNK directory; pick the reader by song type.
         const QString archivePath = _songDb->archivePath(_song->songType()) + _song->path();
         const QString type = _song->songType();
-        const auto midData = type == "HNK" ? HNKFile::midData(archivePath)
-                           : type == "EMK" ? EMKFile::midData(archivePath)
-                           : type == "SMD" ? SMDFile::midData(archivePath)
-                                           : MKKFile::midData(archivePath);
-        const auto lyrData = type == "HNK" ? HNKFile::lyrData(archivePath)
-                           : type == "EMK" ? EMKFile::lyrData(archivePath)
-                           : type == "SMD" ? SMDFile::lyrData(archivePath)
-                                           : MKKFile::lyrData(archivePath);
-        const auto curData = type == "HNK" ? HNKFile::curData(archivePath)
-                           : type == "EMK" ? EMKFile::curData(archivePath)
-                           : type == "SMD" ? SMDFile::curData(archivePath)
-                                           : MKKFile::curData(archivePath);
+        QByteArray midData, lyrData, curData;
+#if have_hnk
+        if (type == "HNK") {
+            midData = HNKFile::midData(archivePath);
+            lyrData = HNKFile::lyrData(archivePath);
+            curData = HNKFile::curData(archivePath);
+        }
+#endif
+#if have_emk
+        if (type == "EMK") {
+            midData = EMKFile::midData(archivePath);
+            lyrData = EMKFile::lyrData(archivePath);
+            curData = EMKFile::curData(archivePath);
+        }
+#endif
+#if have_smd
+        if (type == "SMD") {
+            midData = SMDFile::midData(archivePath);
+            lyrData = SMDFile::lyrData(archivePath);
+            curData = SMDFile::curData(archivePath);
+        }
+#endif
+#if have_mkk
+        if (type == "MKK") {
+            midData = MKKFile::midData(archivePath);
+            lyrData = MKKFile::lyrData(archivePath);
+            curData = MKKFile::curData(archivePath);
+        }
+#endif
+        if (midData.isEmpty())
+            return;
 
         QFile mid(TEMP_MIDI_DIR_PATH);
         if (mid.exists())
@@ -83,6 +123,7 @@ void MedleyLoader::run()
         _lyrWidget->setLyricsTemp(Utils::readLyrics(lyrData),
             Utils::readCurFile(curData, _player->midiFileTemp()->resorution()));
     }
+#endif
     else if (_song->songType() == "KAR")
     {
         QString karPath = _songDb->karPath() + _song->path();

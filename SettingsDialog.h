@@ -68,8 +68,8 @@ private slots:
     void on_cbLockSnare_activated(int index);
     void on_cbLockBass_activated(int index);
 
-    void onChbFloatPointToggled(bool checked);
     void onChbUseFXToggled(bool checked);
+    void onChbPerformanceModeToggled(bool checked);
     void onSliderBufferValueChanged(int value);
     void onSpinBufferValueChanged(int value);
 

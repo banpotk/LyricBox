@@ -132,6 +132,10 @@ bool MidiSynthesizer::open()
     openned = true;
 
     fluid->open();
+    // close() discards the soundfonts with the old synth; reload them so
+    // reopen (e.g. toggling SynthBuffer) doesn't go silent.
+    for (const QString &sf : sfFiles)
+        fluid->addSoundfont(sf);
     fluid->setMasterVolume(synth_volume);
     for (int i = 0; i < HANDLE_STREAM_COUNT; i++) {
         InstrumentType t = static_cast<InstrumentType>(i);
@@ -306,6 +310,26 @@ void MidiSynthesizer::setLoadAllSoundfont(bool loadAll)
 
     sfLoadAll = loadAll;
 
+}
+
+void MidiSynthesizer::setBufferMs(int ms)
+{
+    fluid->setBufferMs(ms);
+}
+
+int MidiSynthesizer::bufferMs()
+{
+    return fluid->bufferMs();
+}
+
+void MidiSynthesizer::setPerformanceMode(bool on)
+{
+    fluid->setPerformanceMode(on);
+}
+
+bool MidiSynthesizer::performanceMode()
+{
+    return fluid->performanceMode();
 }
 
 bool MidiSynthesizer::setMapSoundfontIndex(int presetIndex, QList<int> intrumentSfIndex, QList<int> drumSfIndex)
@@ -645,19 +669,6 @@ QList<Chorus2FX *> MidiSynthesizer::chorusFXs()
         chs.append(mix.chorus);
 
     return chs;
-}
-
-void MidiSynthesizer::setUsetFloattingPoint(bool use)
-{
-    if (use == useFloat)
-        return;
-
-    useFloat = use;
-
-    close();
-    open();
-
-    setSoundfontPresets(sfPreset);
 }
 
 void MidiSynthesizer::setUseFXRC(bool use)

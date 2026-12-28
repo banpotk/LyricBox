@@ -10,6 +10,7 @@
 #include <QFileDialog>
 #include <QTemporaryFile>
 #include <QWindow>
+#include <QScreen>
 #include <QRegularExpression>
 
 #include "Config.h"
@@ -172,6 +173,12 @@ MainWindow::MainWindow(QWidget *parent) :
 
         int w       = settings->value("WindowWidth", this->minimumWidth()).toInt();
         int h       = settings->value("WindowHeight", this->minimumHeight()).toInt();
+        // อย่าให้ขนาดที่บันทึกไว้เกินจอปัจจุบัน (เช่นจอเล็ก 1024x600 ที่ย้ายมาใช้ทีหลัง)
+        if (const QScreen *scr = QGuiApplication::primaryScreen()) {
+            const QRect avail = scr->availableGeometry();
+            w = qMin(w, avail.width());
+            h = qMin(h, avail.height());
+        }
         bool maximum= settings->value("WindowMaximized", false).toBool();
         bool full   = settings->value("WindowFullScreen", false).toBool();
 
@@ -194,8 +201,11 @@ MainWindow::MainWindow(QWidget *parent) :
         bool lSnare = settings->value("MidiLockSnare", false).toBool();
         bool lBass  = settings->value("MidiLockBass", false).toBool();
         int synBuf  = settings->value("SynthBuffer", 100).toInt();
-
-        Q_UNUSED(synBuf);
+        player->midiSynthesizer()->setBufferMs(synBuf);
+        // Performance Mode: ใช้ค่าที่บันทึกไว้เท่านั้น (ไม่มีkey = โหมดอัตโนมัติจาก engine)
+        if (settings->contains("PerformanceMode"))
+            player->midiSynthesizer()->setPerformanceMode(
+                settings->value("PerformanceMode").toBool());
         player->setMidiOut(oPort);
         player->setMidiIn(iPort);
         player->setVolume(vl);
@@ -242,10 +252,7 @@ MainWindow::MainWindow(QWidget *parent) :
         if (!synth->setDefaultDevice(aout))
             synth->setDefaultDevice(linuxDefaultDev);
 
-        // floating and fx
-        bool useFloat = settings->value("SynthFloatPoint", true).toBool();
         bool useFX = settings->value("SynthUseFXRC", false).toBool();
-        synth->setUsetFloattingPoint(useFloat);
         synth->setUseFXRC(useFX);
 
         // Soundfonts and Soundfonts map

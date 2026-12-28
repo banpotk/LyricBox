@@ -4,8 +4,8 @@
  <widget class="QMainWindow" name="MainWindow">
   <property name="minimumSize">
    <size>
-    <width>1000</width>
-    <height>670</height>
+    <width>900</width>
+    <height>500</height>
    </size>
   </property>
   <property name="font">

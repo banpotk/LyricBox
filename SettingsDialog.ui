@@ -1819,12 +1819,12 @@
           <item>
            <layout class="QGridLayout" name="gridLayout_3">
             <item row="0" column="0">
-             <widget class="QCheckBox" name="chbSynthFloat">
+             <widget class="QCheckBox" name="chbPerformanceMode">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;การเปลี่ยนแปลงสิ่งนี้ ในขณะที่กำลังเล่นด้วย Midi Synthesizer จะทำให้เพลงหยุดเล่น&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;ลดการใช้ CPU ของ Midi Synthesizer (interpolation แบบ linear, จำกัด polyphony, ใช้เทรดเรนเดอร์ตามคอร์กายภาพ) เหมาะกับเครื่องสเปกต่ำ&lt;/p&gt;&lt;p&gt;ไม่ติ๊ก = เน้นคุณภาพเสียง (cubic interpolation, polyphony เต็ม)&lt;/p&gt;&lt;p&gt;การเปลี่ยนแปลงสิ่งนี้ ในขณะที่กำลังเล่นด้วย Midi Synthesizer จะทำให้เพลงหยุดเล่น&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
-               <string>ใช้งาน 32-bit floating-point</string>
+               <string>โหมดประสิทธิภาพ</string>
               </property>
              </widget>
             </item>

@@ -250,7 +250,10 @@ void ChannelMixer::onPlayerPlayingEvent(MidiEvent *e)
 {
     switch (e->eventType()) {
     case MidiEventType::NoteOn:
-        chs[e->channel()]->peak(e->data2());
+        // Every note is queued to the GUI thread; skip the meter update while
+        // the mixer is hidden so playback hunts no GUI work per note.
+        if (isVisible())
+            chs[e->channel()]->peak(e->data2());
         break;
     case MidiEventType::Controller:
         if (e->data1() == 7) {

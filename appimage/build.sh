@@ -386,14 +386,19 @@ fix_glibc_deps() {
     fi
 
     # เก็บไฟล์ .so ที่ขอ GLIBC เกินเกณฑ์
-    local files=() f base maxv
+    # (ใช้ temp file แทน process substitution < <(...) — บางสภาพแวดล้อม
+    #  เช่น distrobox ที่ /proc เพี้ยน จะเปิด /dev/fd/<n> ไม่ได้)
+    local files=() f base maxv _list
+    _list="$(mktemp)"
+    list_bundle_libs > "$_list"
     while IFS= read -r f; do
         maxv="$(max_glibc "$f")"
         [ -n "$maxv" ] || continue
         if glibc_gt "$maxv" "$GLIBC_BASE"; then
             files+=("$f")
         fi
-    done < <(list_bundle_libs)
+    done < "$_list"
+    rm -f "$_list"
     [ ${#files[@]} -eq 0 ] && return 0
 
     warn "พบไลบรารีที่ขอ GLIBC > $GLIBC_BASE: $(for f in "${files[@]}"; do basename "$f"; done | tr '\n' ' ')- จะแทนที่ด้วยเวอร์ชันจากเครื่องนี้"
@@ -412,6 +417,9 @@ fix_glibc_deps() {
         # libtinfow <- libncursesw <- libreadline; แทน ncursesw ด้วยสำเนา
         # ของเครื่องที่ขอ libtinfo แทน tinfow ได้)
         changed=0
+        local _list2
+        _list2="$(mktemp)"
+        list_bundle_libs > "$_list2"
         while IFS= read -r dep; do
             [ "$dep" = "$f" ] && continue
             if needed_libs "$dep" | grep -qxF "$base"; then
@@ -422,7 +430,8 @@ fix_glibc_deps() {
                     replaced+=("$dep"); changed=1
                 fi
             fi
-        done < <(list_bundle_libs)
+        done < "$_list2"
+        rm -f "$_list2"
         rm -f "$f"
         if [ "$changed" -eq 1 ]; then
             log "  ลบ: $base (ตัวแทนที่ขอ GLIBC เก่ากว่าเข้ามาแล้ว)"
@@ -437,6 +446,9 @@ fix_glibc_deps() {
     while [ ${#queue[@]} -gt 0 ]; do
         f2="${queue[0]}"; queue=("${queue[@]:1}")
         [ -f "$f2" ] || continue
+        local _needlist
+        _needlist="$(mktemp)"
+        needed_libs "$f2" > "$_needlist"
         while IFS= read -r need; do
             [ -n "$need" ] || continue
             case "$need" in
@@ -452,7 +464,8 @@ fix_glibc_deps() {
                     warn "  เติม dependency $need (สำหรับ $(basename "$f2")) ไม่ได้ — ไม่มีในเครื่องนี้"
                 fi
             fi
-        done < <(needed_libs "$f2")
+        done < "$_needlist"
+        rm -f "$_needlist"
     done
 }
 
@@ -479,14 +492,17 @@ fix_sdl2_compat() {
     log "พบ libSDL2 แบบ sdl2-compat (ต้องพึ่ง libSDL3 ที่ไม่มีในแพ็กเกจ) — จะแทนด้วย stub"
 
     # รวบรวมฟังก์ชัน SDL_* ที่ไลบรารีในแพ็กเกจอ้างถึงจริง (UND dynamic symbol)
-    local syms="" f s
+    local syms="" f s _slist
+    _slist="$(mktemp)"
+    list_bundle_libs > "$_slist"
     while IFS= read -r f; do
         for s in $(readelf --dyn-syms -W "$f" 2>/dev/null \
                    | awk '$7 == "UND" && $8 ~ /^SDL_/ { sub(/@.*/, "", $8); print $8 }' \
                    | sort -u || true); do
             syms="$syms $s"
         done
-    done < <(list_bundle_libs)
+    done < "$_slist"
+    rm -f "$_slist"
     if [ -n "$syms" ]; then
         syms="$(printf '%s\n' $syms | sort -u | tr '\n' ' ')"
     fi

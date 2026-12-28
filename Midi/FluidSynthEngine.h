@@ -88,6 +88,22 @@ public:
     void setMasterVolume(float v) { mMasterVolume = v; }   // 0..1
     float masterVolume() const { return mMasterVolume; }
 
+    // Audio buffer length in milliseconds (Settings "SynthBuffer", 10..1000).
+    // Split into period-size x periods when the driver is created; without this
+    // the driver uses FluidSynth's tiny default period (64 frames), which calls
+    // the render callback hundreds of times per second and pegs weak CPUs.
+    // Takes effect at next open()/driver recreation.
+    void setBufferMs(int ms) { mBufferMs = qBound(10, ms, 1000); }
+    int bufferMs() const { return mBufferMs; }
+
+    // Performance Mode (Settings checkbox): on = weak-machine tuning in
+    // open() (linear interpolation, polyphony 64, physical-core render
+    // threads); off = quality defaults (cubic, polyphony 256, logical
+    // cores). Until set explicitly, auto-on for <=4-thread machines.
+    // Applied at synth creation (next open()).
+    void setPerformanceMode(bool on) { mPerformanceMode = on; mPerformanceModeSet = true; }
+    bool performanceMode() const;
+
     // Per-bucket mix (volume 0..100, like the existing UI)
     void setVolume(InstrumentType t, int volume);
     void setMute(InstrumentType t, bool m);
@@ -222,6 +238,20 @@ private:
     int   mProgSf[128];              // melodic: GM program -> sf slot
     int   mDrumSf[BUCKET_COUNT];     // drums: bucket -> sf slot (only 26..41 used)
 
+    // Audio buffer length (ms) from Settings; split into period-size x periods
+    // at driver creation. Default matches the historical SynthBuffer default.
+    int   mBufferMs = 100;
+    bool  mPerformanceMode = false;
+    bool  mPerformanceModeSet = false;
+
+    // Last preset actually selected per bucket channel, to skip redundant
+    // fluid_synth_program_select calls (one per melodic noteOn otherwise):
+    // those calls contend with the audio thread's render on the synth lock
+    // and stall it (audible crackle / sequencer falling behind on slow CPUs).
+    int   mAppliedSlot[BUCKET_COUNT];
+    int   mAppliedBank[BUCKET_COUNT];
+    int   mAppliedProg[BUCKET_COUNT];
+
     // per-bucket insert FX chain (not owned). Guarded by mFxMutex: the audio
     // thread try-locks (skips FX for a block rather than blocking) while the GUI
     // thread holds it when editing the chain, so a removed FX is never used
@@ -237,6 +267,10 @@ private:
     std::vector<float>  mFxData;        // 2 fx channels (unused but provided)
     std::vector<float*> mFxPtr;
     int mScratchLen = 0;
+    // Frames of post-voice tail (reverb ring-out) to keep rendering after the
+    // last voice ends; after that, blocks are skipped entirely (silence is
+    // already in the device buffers) instead of paying fluid_synth_process.
+    int mVoiceTailFrames = 0;
     void ensureScratch(int len);
 };
 
