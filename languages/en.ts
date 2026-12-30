@@ -2904,11 +2904,6 @@ Please try again</translation>
         <translation>Update</translation>
     </message>
     <message>
-        <location filename="../SettingsDialog.ui" line="1364"/>
-        <source>EMK:</source>
-        <translation>EMK:</translation>
-    </message>
-    <message>
         <location filename="../SettingsDialog.ui" line="1410"/>
         <source>SMD:</source>
         <translation>SMD:</translation>
@@ -3110,11 +3105,6 @@ Please try again</translation>
         <translation>Select HNK song storage folder</translation>
     </message>
     <message>
-        <location filename="../SettingsDialog.cpp" line="605"/>
-        <source>เลือกที่เก็บไฟล์เพลง EMK</source>
-        <translation>Select EMK song storage folder</translation>
-    </message>
-    <message>
         <location filename="../SettingsDialog.cpp" line="621"/>
         <source>เลือกที่เก็บไฟล์เพลง SMD</source>
         <translation>Select SMD song storage folder</translation>
@@ -3137,9 +3127,9 @@ Please try again</translation>
     <message>
         <location filename="../SettingsDialog.cpp" line="699"/>
         <source>ไม่พบโฟลเดอร์เพลงที่ใช้งานได้
-โปรดเลือกโฟลเดอร์ NCN, HNK, EMK, SMD, MKK หรือ KAR ให้ถูกต้อง</source>
+โปรดเลือกโฟลเดอร์ NCN, HNK, SMD, MKK หรือ KAR ให้ถูกต้อง</source>
         <translation>No usable song folder found
-Please select a valid NCN, HNK, EMK, SMD, MKK or KAR folder</translation>
+Please select a valid NCN, HNK, SMD, MKK or KAR folder</translation>
     </message>
     <message>
         <location filename="../SettingsDialog.cpp" line="761"/>

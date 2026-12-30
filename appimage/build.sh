@@ -729,12 +729,12 @@ assemble_and_package() {
 Type=Application
 Name=LyricBox
 GenericName=Karaoke MIDI Player
-Comment=Thai karaoke MIDI player (NCN/EMK/HNK) with a software synth
+Comment=Thai karaoke MIDI player (NCN/HNK) with a software synth
 Exec=LyricBox
 Icon=com.itcountrythai.LyricBox
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
-Keywords=karaoke;midi;ncn;emk;hnk;soundfont;thai;
+Keywords=karaoke;midi;ncn;hnk;soundfont;thai;
 StartupNotify=true
 StartupWMClass=com.itcountrythai.LyricBox
 EOF

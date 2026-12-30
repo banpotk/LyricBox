@@ -12,8 +12,8 @@ Canonical builds run inside the Flatpak sandbox `org.kde.Sdk/x86_64/6.10` (Qt 6.
 ./flatpak/build.sh               # flatpak-builder → local install (needs flatpak-builder)
 ```
 
-- `LyricBox.pro`: explicit source list (no wildcards), C++17, `core gui sql widgets`, `PKGCONFIG += alsa fluidsynth lilv-0`, `DEFINES += RTMIDI_API_ALSA`. HNK/EMK/SMD/MKK are `exists()`-guarded blocks; EMK/SMD/MKK add `-lz`.
-- Version lives in `version.h` (`VER_FILEVERSION_STR` = "1.0.2"). Bump both when releasing.
+- `LyricBox.pro`: explicit source list (no wildcards), C++17, `core gui sql widgets`, `PKGCONFIG += alsa fluidsynth lilv-0`, `DEFINES += RTMIDI_API_ALSA`. HNK/SMD/MKK are `exists()`-guarded blocks; SMD/MKK add `-lz`.
+- Version lives in `version.h` (`VER_FILEVERSION_STR` = "1.0.4"). Bump both when releasing.
 - AppImage uses a static type2 runtime via `appimagetool --runtime-file` → no `libfuse2` needed on target.
 - **Do not cross-compile during development** (`./cross/build.sh` arm64/riscv64, `./cross/package-appimage.sh`): only build cross-arch binaries when explicitly asked to bump the version / cut a release. Native x86_64 builds are fine.
 
@@ -21,7 +21,7 @@ Canonical builds run inside the Flatpak sandbox `org.kde.Sdk/x86_64/6.10` (Qt 6.
 
 | Path | Purpose |
 |------|---------|
-| `Midi/` | Parsers (`MidiFile`, `HNKFile`, `EMKFile`, `SMDFile`, `MKKFile`), sequencer/player, `FluidSynthEngine`, LADSPA/LV2 effect hosts, `rtmidi/` (ALSA only) |
+| `Midi/` | Parsers (`MidiFile`, `HNKFile`, `SMDFile`, `MKKFile`), sequencer/player, `FluidSynthEngine`, LADSPA/LV2 effect hosts, `rtmidi/` (ALSA only) |
 | `Widgets/`, `Dialogs/`, `FXDialogs/` | Qt widgets and dialogs (lyrics, channel mixer, settings, per-effect config) |
 | `Data/Database_Default.db3` | Initial song database, copied on first run |
 | `appimage/`, `flatpak/` | Packaging scripts/manifests |
@@ -48,13 +48,13 @@ Canonical builds run inside the Flatpak sandbox `org.kde.Sdk/x86_64/6.10` (Qt 6.
 ## Song database quirks
 
 - `SongDatabase::isNewVersion()` returns **true when no migration is needed** (`miscellaneous` table exists) — misleading name; read the code, not the name.
-- Per-type song folders: NCN → `NCNPath/Song`, HNK → `HNKPath`, KAR → `KARPath`; EMK/SMD/MKK use their own paths and fall back to `HNKPath` when empty. Types stay distinct even when sharing a folder.
+- Per-type song folders: NCN → `NCNPath/Song`, HNK → `HNKPath`, KAR → `KARPath`; SMD/MKK use their own paths and fall back to `HNKPath` when empty. Types stay distinct even when sharing a folder.
 - Import loads existing IDs into RAM once, dedupes by uppercase song ID within a type, inserts only new songs in one final transaction.
 
 ## Song formats
 
 - HNK: `HNKF` magic, big-endian sizes, sections MIDI→CUR→LYR. CUR = 16-bit ticks scaled by `resolution / 24`. Odd CUR sizes are fine — read complete byte pairs only; never reject odd size (`MainWindow.cpp` play path, `Utils.cpp::readCurFile`, `SongDatabase.cpp` indexing).
-- **HNK/EMK/SMD/MKK sources are git-ignored** (`.gitignore` lists `Midi/*File.*` for those formats). They exist on disk here and `.pro` compiles them via `exists()`, but a fresh clone has only NCN/KAR support until those files are added.
+- **HNK/SMD/MKK sources are git-ignored** (`.gitignore` lists `Midi/*File.*` for those formats). They exist on disk here and `.pro` compiles them via `exists()`, but a fresh clone has only NCN/KAR support until those files are added.
 
 ## Keyboard shortcuts (verified)
 

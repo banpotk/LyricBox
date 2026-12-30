@@ -12,7 +12,7 @@
 
   <description>
     <p>
-      LyricBox is a karaoke MIDI player for Thai song formats (NCN/EMK and
+      LyricBox is a karaoke MIDI player for Thai song formats NCN and
       HNK). It renders MIDI through a built-in FluidSynth software synthesizer
       with per-instrument SoundFont mapping, a full channel mixer, bus grouping
       and multi-device output, and hosts LV2/LADSPA audio effects and
@@ -45,6 +45,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.0.4" date="2026-12-30">
+      <description>
+        <p>Removed EMK song format support; advanced FluidSynth settings dialog with English translations; higher polyphony for dense songs; settings dialog close fix.</p>
+      </description>
+    </release>
     <release version="1.0.3" date="2026-12-28">
       <description>
         <p>Audio performance tuning for weak CPUs: synth buffer sizing, FluidSynth multi-core render by physical cores, and a Performance Mode setting (linear interpolation + polyphony cap) that auto-enables on small machines.</p>

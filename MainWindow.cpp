@@ -24,12 +24,6 @@
 #else
 #define have_hnk 0
 #endif
-#if __has_include("Midi/EMKFile.h")
-#include "Midi/EMKFile.h"
-#define have_emk 1
-#else
-#define have_emk 0
-#endif
 #if __has_include("Midi/SMDFile.h")
 #include "Midi/SMDFile.h"
 #define have_smd 1
@@ -95,17 +89,16 @@ MainWindow::MainWindow(QWidget *parent) :
         setEngLang();
 
     QString ncn = settings->value("NCNPath", QDir::currentPath() + "/Songs/NCN").toString();
-#if have_hnk || have_emk || have_smd || have_mkk
+#if have_hnk || have_smd || have_mkk
     QString hnk = settings->value("HNKPath", QDir::currentPath() + "/Songs/HNK").toString();
 #endif
     QString kar = settings->value("KARPath", QDir::currentPath() + "/Songs/KAR").toString();
 
     db = new SongDatabase();
     db->setNcnPath(ncn);
-#if have_hnk || have_emk || have_smd || have_mkk
+#if have_hnk || have_smd || have_mkk
     db->setHNKPath(hnk);
     // โฟลเดอร์แยกต่อชนิด (ว่าง = ใช้โฟลเดอร์ HNK แทนโดยอัตโนมัติใน getter ของ SongDatabase)
-    db->setEMKPath(settings->value("EMKPath", "").toString());
     db->setSMDPath(settings->value("SMDPath", "").toString());
     db->setMKKPath(settings->value("MKKPath", "").toString());
 #endif
@@ -560,8 +553,8 @@ void MainWindow::play(int index, int position)
             Utils::readCurFile(curPath, player->midiFile()->resorution()));
 
     }
-#if have_hnk || have_emk || have_smd || have_mkk
-    else if (playingSong.songType() == "HNK" || playingSong.songType() == "EMK"
+#if have_hnk || have_smd || have_mkk
+    else if (playingSong.songType() == "HNK"
           || playingSong.songType() == "SMD" || playingSong.songType() == "MKK")
     {
         // Both archive formats use the existing HNK song directory.
@@ -580,13 +573,6 @@ void MainWindow::play(int index, int position)
                 midData = HNKFile::midData(&archive);
                 lyrData = HNKFile::lyrData(&archive);
                 curData = HNKFile::curData(&archive);
-            }
-#endif
-#if have_emk
-            if (playingSong.songType() == "EMK") {
-                midData = EMKFile::midData(&archive);
-                lyrData = EMKFile::lyrData(&archive);
-                curData = EMKFile::curData(&archive);
             }
 #endif
 #if have_smd

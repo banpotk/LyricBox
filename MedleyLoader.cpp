@@ -12,12 +12,6 @@
 #else
 #define have_hnk 0
 #endif
-#if __has_include("Midi/EMKFile.h")
-#include "Midi/EMKFile.h"
-#define have_emk 1
-#else
-#define have_emk 0
-#endif
 #if __has_include("Midi/SMDFile.h")
 #include "Midi/SMDFile.h"
 #define have_smd 1
@@ -68,8 +62,8 @@ void MedleyLoader::run()
         _lyrWidget->setLyricsTemp(Utils::readLyrics(lyrPath),
             Utils::readCurFile(curPath, _player->midiFileTemp()->resorution()));
     }
-#if have_hnk || have_emk || have_smd || have_mkk
-    else if (_song->songType() == "HNK" || _song->songType() == "EMK"
+#if have_hnk || have_smd || have_mkk
+    else if (_song->songType() == "HNK"
           || _song->songType() == "SMD" || _song->songType() == "MKK")
     {
         // Archive formats share the HNK directory; pick the reader by song type.
@@ -81,13 +75,6 @@ void MedleyLoader::run()
             midData = HNKFile::midData(archivePath);
             lyrData = HNKFile::lyrData(archivePath);
             curData = HNKFile::curData(archivePath);
-        }
-#endif
-#if have_emk
-        if (type == "EMK") {
-            midData = EMKFile::midData(archivePath);
-            lyrData = EMKFile::lyrData(archivePath);
-            curData = EMKFile::curData(archivePath);
         }
 #endif
 #if have_smd

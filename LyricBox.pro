@@ -165,14 +165,6 @@ exists($$PWD/Midi/HNKFile.h) {
     Midi/HNKFileComp.h
 }
 
-exists($$PWD/Midi/EMKFile.h) {
-    message("EMK Mode Activated")
-    SOURCES += Midi/EMKFile.cpp
-    HEADERS += Midi/EMKFile.h \
-        Midi/EMKFileComp.h
-    LIBS += -lz
-}
-
 exists($$PWD/Midi/SMDFile.h) {
     message("SMD Mode Activated")
     SOURCES += Midi/SMDFile.cpp

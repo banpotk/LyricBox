@@ -52,8 +52,6 @@ public:
 
     // โฟลเดอร์แยกต่อชนิดไฟล์เพลง: ถ้ายังไม่ตั้งค่าแยก (ว่าง) จะใช้โฟลเดอร์ HNK เดิมแทน
     // เพื่อให้คลังเพลงเดิมที่รวมทุกชนิดไว้ในโฟลเดอร์เดียวยังใช้งานได้โดยไม่ต้องตั้งค่าใหม่
-    QString emkPath() { return _emkPath.isEmpty() ? _hnkPath : _emkPath; }
-    void setEMKPath(const QString &p) { _emkPath = p; }
     QString smdPath() { return _smdPath.isEmpty() ? _hnkPath : _smdPath; }
     void setSMDPath(const QString &p) { _smdPath = p; }
     QString mkkPath() { return _mkkPath.isEmpty() ? _hnkPath : _mkkPath; }
@@ -62,7 +60,6 @@ public:
     // โฟลเดอร์ฐานตามชนิดเพลง (ใช้ตอนเล่นเพลง/ลบไฟล์ออกจากที่เก็บ)
     QString archivePath(const QString &songType)
     {
-        if (songType == "EMK") return emkPath();
         if (songType == "SMD") return smdPath();
         if (songType == "MKK") return mkkPath();
         return _hnkPath;
@@ -79,7 +76,7 @@ public:
 
 public slots:
     bool insertNCN(const QString &ncnPath, const QString &songId, const QString &midFilePath);
-    // Import HNK or EMK from the shared HNK directory.
+    // Import HNK from the shared HNK directory.
     bool insertHNK(const QString &hnkPath, const QString &songId, const QString &hnkFilePath);
     bool insertKAR(const QString &karPath, const QString &songId, const QString &karFilePath, const QString &fileName);
 
@@ -119,7 +116,6 @@ private:
     QString _onlyUpdateType = "";   // ว่าง = อัปเดตทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้นในรอบถัดไป
     QString _ncnPath = "";
     QString _hnkPath = "";
-    QString _emkPath = "";
     QString _smdPath = "";
     QString _mkkPath = "";
     QString _karPath = "";

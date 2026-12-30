@@ -39,14 +39,12 @@ private slots:
     // Database tab
     void on_btnNCNPath_clicked();
     void on_btnHNKPath_clicked();
-    void on_btnEMKPath_clicked();
     void on_btnSMDPath_clicked();
     void on_btnMKKPath_clicked();
     void on_btnKARPath_clicked();
     void on_btnUpdateSongs_clicked();
     void on_btnUpdateNCN_clicked();
     void on_btnUpdateHNK_clicked();
-    void on_btnUpdateEMK_clicked();
     void on_btnUpdateSMD_clicked();
     void on_btnUpdateMKK_clicked();
     void on_btnUpdateKAR_clicked();
@@ -119,7 +117,7 @@ private slots:
 
 private:
     void setBackgroundControls(bool colorEnabled, bool imageEnabled, bool transparencyEnabled);
-    // เริ่มอัปเดตฐานข้อมูล: onlyType ว่าง = ทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้น (NCN/HNK/EMK/SMD/MKK/KAR)
+    // เริ่มอัปเดตฐานข้อมูล: onlyType ว่าง = ทุกชนิด, ไม่ว่าง = เฉพาะชนิดนั้น (NCN/HNK/SMD/MKK/KAR)
     void startSongUpdate(const QString &onlyType);
 
     Ui::SettingsDialog *ui;

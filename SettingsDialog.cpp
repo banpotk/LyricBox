@@ -26,11 +26,6 @@
 #else
 #define have_hnk 0
 #endif
-#if __has_include("Midi/EMKFile.h")
-#define have_emk 1
-#else
-#define have_emk 0
-#endif
 #if __has_include("Midi/SMDFile.h")
 #define have_smd 1
 #else
@@ -69,14 +64,10 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
 //        QString color = settings->value("BackgroundColor", "#525252").toString();
 //        QString img = settings->value("BackgroundImage", "").toString();
 
-#if !have_hnk && !have_emk && !have_smd && !have_mkk
+#if !have_hnk && !have_smd && !have_mkk
     	ui->leHNKPath->setVisible(false);
 	    ui->btnHNKPath->setVisible(false);
 	    ui->label_22->setVisible(false);
-	    ui->leEMKPath->setVisible(false);
-	    ui->btnEMKPath->setVisible(false);
-	    ui->label_26->setVisible(false);
-	    ui->btnUpdateEMK->setVisible(false);
 	    ui->leSMDPath->setVisible(false);
 	    ui->btnSMDPath->setVisible(false);
 	    ui->label_27->setVisible(false);
@@ -202,7 +193,6 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
     // Database
     ui->leNCNPath->setText(db->ncnPath());
     ui->leHNKPath->setText(db->hnkPath());
-    ui->leEMKPath->setText(db->emkPath());
     ui->leSMDPath->setText(db->smdPath());
     ui->leMKKPath->setText(db->mkkPath());
     ui->leKARPath->setText(db->karPath());
@@ -214,13 +204,11 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
         ui->btnUpdateSongs->setEnabled(false);
         ui->btnUpdateNCN->setEnabled(false);
         ui->btnUpdateHNK->setEnabled(false);
-        ui->btnUpdateEMK->setEnabled(false);
         ui->btnUpdateSMD->setEnabled(false);
         ui->btnUpdateMKK->setEnabled(false);
         ui->btnUpdateKAR->setEnabled(false);
         ui->btnNCNPath->setEnabled(false);
         ui->btnHNKPath->setEnabled(false);
-        ui->btnEMKPath->setEnabled(false);
         ui->btnSMDPath->setEnabled(false);
         ui->btnMKKPath->setEnabled(false);
         ui->btnKARPath->setEnabled(false);
@@ -232,7 +220,6 @@ SettingsDialog::SettingsDialog(QWidget *parent, MainWindow *m) :
         ui->btnUpdateSongs->setText(tr("กำลังปรับปรุง"));
         ui->btnUpdateNCN->setText(tr("กำลังปรับปรุง"));
         ui->btnUpdateHNK->setText(tr("กำลังปรับปรุง"));
-        ui->btnUpdateEMK->setText(tr("กำลังปรับปรุง"));
         ui->btnUpdateSMD->setText(tr("กำลังปรับปรุง"));
         ui->btnUpdateMKK->setText(tr("กำลังปรับปรุง"));
         ui->btnUpdateKAR->setText(tr("กำลังปรับปรุง"));
@@ -604,22 +591,6 @@ void SettingsDialog::on_btnHNKPath_clicked()
     settings->setValue("HNKPath", path);
 }
 
-void SettingsDialog::on_btnEMKPath_clicked()
-{
-    QString path = QFileDialog::getExistingDirectory(
-                this, tr("เลือกที่เก็บไฟล์เพลง EMK"), Utils::LAST_OPEN_DIR,
-                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
-
-    if (path == "")
-        return;
-
-    Utils::LAST_OPEN_DIR = path;
-
-    ui->leEMKPath->setText(path);
-    db->setEMKPath(path);
-    settings->setValue("EMKPath", path);
-}
-
 void SettingsDialog::on_btnSMDPath_clicked()
 {
     QString path = QFileDialog::getExistingDirectory(
@@ -676,9 +647,8 @@ void SettingsDialog::startSongUpdate(const QString &onlyType)
     const bool hasNCN = db->isNCNPath(ui->leNCNPath->text());
     const bool hasKAR = !ui->leKARPath->text().isEmpty() && QDir(ui->leKARPath->text()).exists();
     bool hasArchives = false;
-#if have_hnk || have_emk || have_smd || have_mkk
+#if have_hnk || have_smd || have_mkk
     hasArchives = (!ui->leHNKPath->text().isEmpty() && QDir(ui->leHNKPath->text()).exists())
-               || (!ui->leEMKPath->text().isEmpty() && QDir(ui->leEMKPath->text()).exists())
                || (!ui->leSMDPath->text().isEmpty() && QDir(ui->leSMDPath->text()).exists())
                || (!ui->leMKKPath->text().isEmpty() && QDir(ui->leMKKPath->text()).exists());
 #endif
@@ -692,8 +662,7 @@ void SettingsDialog::startSongUpdate(const QString &onlyType)
     else if (onlyType == "KAR")
         usable = hasKAR;
     else {
-        const QString &p = (onlyType == "EMK") ? ui->leEMKPath->text()
-                         : (onlyType == "SMD") ? ui->leSMDPath->text()
+        const QString &p = (onlyType == "SMD") ? ui->leSMDPath->text()
                          : (onlyType == "MKK") ? ui->leMKKPath->text()
                                                : ui->leHNKPath->text();
         usable = !p.isEmpty() && QDir(p).exists();
@@ -702,21 +671,19 @@ void SettingsDialog::startSongUpdate(const QString &onlyType)
     if (!usable) {
         QString title = tr("ไม่สามารถปรับปรุงฐานข้อมูลได้");
         QString msg = tr("ไม่พบโฟลเดอร์เพลงที่ใช้งานได้"
-                         "\nโปรดเลือกโฟลเดอร์ NCN, HNK, EMK, SMD, MKK หรือ KAR ให้ถูกต้อง");
+                         "\nโปรดเลือกโฟลเดอร์ NCN, HNK, SMD, MKK หรือ KAR ให้ถูกต้อง");
         QMessageBox::information(this, title, msg, QMessageBox::Ok);
         return;
     }
 
     settings->setValue("NCNPath", ui->leNCNPath->text());
     settings->setValue("HNKPath", ui->leHNKPath->text());
-    settings->setValue("EMKPath", ui->leEMKPath->text());
     settings->setValue("SMDPath", ui->leSMDPath->text());
     settings->setValue("MKKPath", ui->leMKKPath->text());
     settings->setValue("KARPath", ui->leKARPath->text());
 
     db->setNcnPath(ui->leNCNPath->text());
     db->setHNKPath(ui->leHNKPath->text());
-    db->setEMKPath(ui->leEMKPath->text());
     db->setSMDPath(ui->leSMDPath->text());
     db->setMKKPath(ui->leMKKPath->text());
     db->setKarPath(ui->leKARPath->text());
@@ -733,14 +700,12 @@ void SettingsDialog::startSongUpdate(const QString &onlyType)
     ui->btnUpdateSongs->setEnabled(false);
     ui->btnUpdateNCN->setEnabled(false);
     ui->btnUpdateHNK->setEnabled(false);
-    ui->btnUpdateEMK->setEnabled(false);
     ui->btnUpdateSMD->setEnabled(false);
     ui->btnUpdateMKK->setEnabled(false);
     ui->btnUpdateKAR->setEnabled(false);
     ui->btnClearSongList->setEnabled(false);
     ui->btnNCNPath->setEnabled(false);
     ui->btnHNKPath->setEnabled(false);
-    ui->btnEMKPath->setEnabled(false);
     ui->btnSMDPath->setEnabled(false);
     ui->btnMKKPath->setEnabled(false);
     ui->btnKARPath->setEnabled(false);
@@ -756,7 +721,6 @@ void SettingsDialog::startSongUpdate(const QString &onlyType)
 void SettingsDialog::on_btnUpdateSongs_clicked() { startSongUpdate(QString()); }
 void SettingsDialog::on_btnUpdateNCN_clicked()  { startSongUpdate("NCN"); }
 void SettingsDialog::on_btnUpdateHNK_clicked()  { startSongUpdate("HNK"); }
-void SettingsDialog::on_btnUpdateEMK_clicked()  { startSongUpdate("EMK"); }
 void SettingsDialog::on_btnUpdateSMD_clicked()  { startSongUpdate("SMD"); }
 void SettingsDialog::on_btnUpdateMKK_clicked()  { startSongUpdate("MKK"); }
 void SettingsDialog::on_btnUpdateKAR_clicked()  { startSongUpdate("KAR"); }
@@ -783,21 +747,18 @@ void SettingsDialog::on_upDbUpdateFinished()
     ui->btnUpdateSongs->setText(tr("ปรับปรุง"));
     ui->btnUpdateNCN->setText(tr("ปรับปรุง"));
     ui->btnUpdateHNK->setText(tr("ปรับปรุง"));
-    ui->btnUpdateEMK->setText(tr("ปรับปรุง"));
     ui->btnUpdateSMD->setText(tr("ปรับปรุง"));
     ui->btnUpdateMKK->setText(tr("ปรับปรุง"));
     ui->btnUpdateKAR->setText(tr("ปรับปรุง"));
     mUpdatingBtn = nullptr;
 
     ui->btnHNKPath->setEnabled(true);
-    ui->btnEMKPath->setEnabled(true);
     ui->btnSMDPath->setEnabled(true);
     ui->btnMKKPath->setEnabled(true);
     ui->btnNCNPath->setEnabled(true);
     ui->btnKARPath->setEnabled(true);
     ui->btnUpdateNCN->setEnabled(true);
     ui->btnUpdateHNK->setEnabled(true);
-    ui->btnUpdateEMK->setEnabled(true);
     ui->btnUpdateSMD->setEnabled(true);
     ui->btnUpdateMKK->setEnabled(true);
     ui->btnUpdateKAR->setEnabled(true);

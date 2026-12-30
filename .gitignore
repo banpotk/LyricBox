@@ -36,9 +36,7 @@ Midi/lz77.h
 Midi/HNKFile.h
 Midi/HNKFile.cpp
 Midi/HNKFileComp.h
-Midi/EMKFile.cpp
-Midi/EMKFile.h
-Midi/EMKFileComp.h
+
 
 LyricBox\.pro\.user
 LyricBox

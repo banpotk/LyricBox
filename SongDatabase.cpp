@@ -8,12 +8,6 @@
 #else
 #define have_hnk 0
 #endif
-#if __has_include("Midi/EMKFile.h")
-#include "Midi/EMKFile.h"
-#define have_emk 1
-#else
-#define have_emk 0
-#endif
 #if __has_include("Midi/SMDFile.h")
 #include "Midi/SMDFile.h"
 #define have_smd 1
@@ -314,14 +308,13 @@ bool SongDatabase::insertHNK(const QString &hnkPath, const QString &songId, cons
 
 bool SongDatabase::insertHNK(QSqlDatabase &database, const QString &hnkPath, const QString &songId, const QString &hnkFilePath)
 {
-#if have_hnk || have_emk || have_smd || have_mkk
-    // EMK/SMD/MKK songs share the HNK directory/table, but retain their own
+#if have_hnk || have_smd || have_mkk
+    // SMD/MKK songs share the HNK directory/table, but retain their own
     // song type so archives with the same ID can coexist and play correctly.
     const QString suffix = QFileInfo(hnkFilePath).suffix().toLower();
-    const QString type = suffix == "emk" ? "EMK"
-                       : suffix == "smd" ? "SMD"
+    const QString type = suffix == "smd" ? "SMD"
                        : suffix == "mkk" ? "MKK" : "HNK";
-    if (suffix != "hnk" && suffix != "emk" && suffix != "smd" && suffix != "mkk")
+    if (suffix != "hnk" && suffix != "smd" && suffix != "mkk")
         return false;
 
     int c = 0;
@@ -356,17 +349,6 @@ bool SongDatabase::insertHNK(QSqlDatabase &database, const QString &hnkPath, con
         const QByteArray midi = HNKFile::midData(&archive);
         const QByteArray cursor = HNKFile::curData(&archive);
         if (!midi.startsWith("MThd") || cursor.isEmpty())
-            return false;
-    }
-#endif
-#if have_emk
-    if (type == "EMK") {
-        bpm = EMKFile::bpm(&archive);
-        lyrData = EMKFile::lyrData(&archive);
-        // Do not index an archive whose MIDI/cursor payload cannot be read.
-        const QByteArray midi = EMKFile::midData(&archive);
-        const QByteArray cursor = EMKFile::curData(&archive);
-        if (!midi.startsWith("MThd") || cursor.isEmpty() || cursor.size() % 2 != 0)
             return false;
     }
 #endif
@@ -747,8 +729,8 @@ bool SongDatabase::removeCurrentSong(bool removeFromStorage)
            f.setFileName(lyrFilePath);
            f.remove();
        }
-#if have_hnk || have_emk || have_smd || have_mkk
-       else if (song->songType() == "HNK" || song->songType() == "EMK"
+#if have_hnk || have_smd || have_mkk
+       else if (song->songType() == "HNK"
              || song->songType() == "SMD" || song->songType() == "MKK")
        {
            QString path = archivePath(song->songType()) + song->path();
@@ -791,9 +773,6 @@ void SongDatabase::run()
     QList<ArchiveDir> archives;
 #if have_hnk
     archives.push_back({ "HNK", _hnkPath, "*.hnk" });
-#endif
-#if have_emk
-    archives.push_back({ "EMK", emkPath(), "*.emk" });
 #endif
 #if have_smd
     archives.push_back({ "SMD", smdPath(), "*.smd" });
