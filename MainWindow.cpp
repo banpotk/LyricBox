@@ -202,10 +202,32 @@ MainWindow::MainWindow(QWidget *parent) :
         bool lBass  = settings->value("MidiLockBass", false).toBool();
         int synBuf  = settings->value("SynthBuffer", 100).toInt();
         player->midiSynthesizer()->setBufferMs(synBuf);
-        // Performance Mode: ใช้ค่าที่บันทึกไว้เท่านั้น (ไม่มีkey = โหมดอัตโนมัติจาก engine)
-        if (settings->contains("PerformanceMode"))
-            player->midiSynthesizer()->setPerformanceMode(
-                settings->value("PerformanceMode").toBool());
+        // Engine profile + ค่าขั้นสูงอยู่ใน FluidSynth.conf (โฟลเดอร์ Config เดียวกับ LyricBox.conf);
+        // คีย์เก่า PerformanceMode ใน LyricBox.conf ถูกย้ายเป็น profile ที่นี่เมื่อเจอครั้งแรก
+        {
+            MidiSynthesizer *synth = player->midiSynthesizer();
+            QSettings fs(CONFIG_FLUIDSYNTH_FILE_PATH, QSettings::IniFormat);
+            fs.beginGroup("FluidSynth");
+            if (!fs.contains("EngineProfile") && settings->contains("PerformanceMode")) {
+                const bool perf = settings->value("PerformanceMode").toBool();
+                fs.setValue("EngineProfile", perf ? "performance" : "quality");
+                settings->remove("PerformanceMode");
+            }
+            if (fs.contains("EngineProfile")) {
+                const QString k = fs.value("EngineProfile").toString();
+                synth->setEngineProfile(
+                    k == "performance" ? MidiSynthesizer::EngineProfile::Performance
+                    : k == "custom"    ? MidiSynthesizer::EngineProfile::Custom
+                                       : MidiSynthesizer::EngineProfile::Quality);
+            }
+            QMap<QString, QString> values;
+            for (const QString &key : fs.childKeys()) {
+                if (key != "EngineProfile")
+                    values.insert(key, fs.value(key).toString());
+            }
+            fs.endGroup();
+            synth->setAdvancedSettings(values);
+        }
         player->setMidiOut(oPort);
         player->setMidiIn(iPort);
         player->setVolume(vl);

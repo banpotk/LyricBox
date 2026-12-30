@@ -69,7 +69,10 @@ private slots:
     void on_cbLockBass_activated(int index);
 
     void onChbUseFXToggled(bool checked);
-    void onChbPerformanceModeToggled(bool checked);
+    void on_btnAdvancedFluidSynth_clicked();
+    // Helpers for the advanced FluidSynth dialog (FluidSynth.conf in Config/)
+    void loadFluidSynthConf(MidiSynthesizer *synth);
+    bool saveFluidSynthConf(MidiSynthesizer *synth);
     void onSliderBufferValueChanged(int value);
     void onSpinBufferValueChanged(int value);
 

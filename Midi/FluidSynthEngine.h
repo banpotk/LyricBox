@@ -14,6 +14,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QMap>
 #include <vector>
 #include <mutex>
 #include <atomic>
@@ -96,13 +97,23 @@ public:
     void setBufferMs(int ms) { mBufferMs = qBound(10, ms, 1000); }
     int bufferMs() const { return mBufferMs; }
 
-    // Performance Mode (Settings checkbox): on = weak-machine tuning in
-    // open() (linear interpolation, polyphony 128, physical-core render
-    // threads); off = quality defaults (4th-order, polyphony 256, logical
-    // cores). Until set explicitly, auto-on for <=4-thread machines.
+    // Engine profile (Advanced FluidSynth dialog radio):
+    //   Performance = weak-machine tuning in open() (linear interpolation,
+    //                 polyphony 256, physical-core render threads)
+    //   Quality     = quality defaults (4th-order, polyphony 256, logical cores)
+    //   Custom      = every value from FluidSynth.conf (see advancedSettings())
+    // Until set explicitly, auto-Performance for <=4-thread machines.
     // Applied at synth creation (next open()).
-    void setPerformanceMode(bool on) { mPerformanceMode = on; mPerformanceModeSet = true; }
-    bool performanceMode() const;
+    enum class EngineProfile { Performance, Quality, Custom };
+    void setEngineProfile(EngineProfile p) { mProfile = p; mProfileSet = true; }
+    EngineProfile engineProfile() const;
+    void setPerformanceMode(bool on) { setEngineProfile(on ? EngineProfile::Performance
+                                                          : EngineProfile::Quality); }
+    bool performanceMode() const { return engineProfile() == EngineProfile::Performance; }
+
+    // Custom profile values (FluidSynth.conf keys). Empty = not user-set.
+    void setAdvancedSettings(const QMap<QString, QString> &values) { mAdvanced = values; }
+    QMap<QString, QString> advancedSettings() const { return mAdvanced; }
 
     // Per-bucket mix (volume 0..100, like the existing UI)
     void setVolume(InstrumentType t, int volume);
@@ -241,8 +252,9 @@ private:
     // Audio buffer length (ms) from Settings; split into period-size x periods
     // at driver creation. Default matches the historical SynthBuffer default.
     int   mBufferMs = 100;
-    bool  mPerformanceMode = false;
-    bool  mPerformanceModeSet = false;
+    EngineProfile mProfile = EngineProfile::Quality;
+    bool  mProfileSet = false;
+    QMap<QString, QString> mAdvanced;
 
     // Last preset actually selected per bucket channel, to skip redundant
     // fluid_synth_program_select calls (one per melodic noteOn otherwise):

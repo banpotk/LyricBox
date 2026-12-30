@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AdvancedFluidSynthDialog</class>
+ <widget class="QDialog" name="AdvancedFluidSynthDialog">
+  <property name="windowTitle">
+   <string>ตั้งค่า FluidSynth ขั้นสูง</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="topMargin">
+    <number>14</number>
+   </property>
+   <item>
+    <widget class="QLabel" name="labelProfile">
+     <property name="styleSheet">
+      <string notr="true">QLabel { padding-top: 4px; padding-bottom: 4px; }</string>
+     </property>
+     <property name="text">
+      <string>โหมดการทำงาน:</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="horizontalLayoutProfile">
+     <item>
+      <widget class="QRadioButton" name="rbPerformance">
+       <property name="text">
+        <string>ประสิทธิภาพ</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="rbQuality">
+       <property name="text">
+        <string>คุณภาพ</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="rbCustom">
+       <property name="text">
+        <string>กำหนดเอง</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="horizontalSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QTableWidget" name="tableSettings">
+     <property name="editTriggers">
+      <set>QAbstractItemView::DoubleClicked|QAbstractItemView::SelectedClicked|QAbstractItemView::EditKeyPressed</set>
+     </property>
+     <property name="columnCount">6</property>
+     <column>
+      <property name="text">
+       <string>Name</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>FluidSynth Key</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Type</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Current</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Default</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Min</string>
+      </property>
+     </column>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="labelNote">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="text">
+      <string>เลือก "กำหนดเอง" เพื่อแก้ไขค่าในตาราง ค่าที่บันทึกจะถูกนำไปใช้ตอนเปิด Midi Synthesizer ครั้งถัดไป (การเปลี่ยนโหมดขณะเล่นเพลงจะทำให้เพลงหยุดเล่น)</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

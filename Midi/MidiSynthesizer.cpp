@@ -322,6 +322,16 @@ int MidiSynthesizer::bufferMs()
     return fluid->bufferMs();
 }
 
+void MidiSynthesizer::setEngineProfile(EngineProfile p)
+{
+    fluid->setEngineProfile(p);
+}
+
+MidiSynthesizer::EngineProfile MidiSynthesizer::engineProfile()
+{
+    return fluid->engineProfile();
+}
+
 void MidiSynthesizer::setPerformanceMode(bool on)
 {
     fluid->setPerformanceMode(on);
@@ -330,6 +340,16 @@ void MidiSynthesizer::setPerformanceMode(bool on)
 bool MidiSynthesizer::performanceMode()
 {
     return fluid->performanceMode();
+}
+
+void MidiSynthesizer::setAdvancedSettings(const QMap<QString, QString> &values)
+{
+    fluid->setAdvancedSettings(values);
+}
+
+QMap<QString, QString> MidiSynthesizer::advancedSettings()
+{
+    return fluid->advancedSettings();
 }
 
 bool MidiSynthesizer::setMapSoundfontIndex(int presetIndex, QList<int> intrumentSfIndex, QList<int> drumSfIndex)

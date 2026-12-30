@@ -81,7 +81,8 @@ SOURCES += main.cpp\
     BASSFX/Chorus2FX.cpp \
     BASSFX/Reverb2FX.cpp \
     Dialogs/Reverb2Dialog.cpp \
-    Dialogs/DeleteSongDialog.cpp
+    Dialogs/DeleteSongDialog.cpp \
+    Dialogs/AdvancedFluidSynthDialog.cpp
 
 HEADERS  += MainWindow.h \
     SettingsDialog.h \
@@ -154,7 +155,8 @@ HEADERS  += MainWindow.h \
     BASSFX/Chorus2FX.h \
     BASSFX/Reverb2FX.h \
     Dialogs/Reverb2Dialog.h \
-    Dialogs/DeleteSongDialog.h
+    Dialogs/DeleteSongDialog.h \
+    Dialogs/AdvancedFluidSynthDialog.h
 
 exists($$PWD/Midi/HNKFile.h) {
     message( "HNK Mode Activated" )
@@ -221,7 +223,8 @@ FORMS    += MainWindow.ui \
     Dialogs/SpeakerDialog.ui \
     Dialogs/Chorus2Dialog.ui \
     Dialogs/Reverb2Dialog.ui \
-    Dialogs/DeleteSongDialog.ui
+    Dialogs/DeleteSongDialog.ui \
+    Dialogs/AdvancedFluidSynthDialog.ui
 
 
 INCLUDEPATH += $$PWD/Widgets

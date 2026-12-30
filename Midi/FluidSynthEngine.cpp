@@ -51,12 +51,14 @@ FluidSynthEngine::~FluidSynthEngine()
     close();
 }
 
-bool FluidSynthEngine::performanceMode() const
+FluidSynthEngine::EngineProfile FluidSynthEngine::engineProfile() const
 {
-    if (mPerformanceModeSet)
-        return mPerformanceMode;
+    if (mProfileSet)
+        return mProfile;
     // Auto: <=4 logical threads (e.g. Atom netbooks) defaults to Performance.
-    return static_cast<int>(std::thread::hardware_concurrency()) <= 4;
+    return static_cast<int>(std::thread::hardware_concurrency()) <= 4
+               ? EngineProfile::Performance
+               : EngineProfile::Quality;
 }
 
 bool FluidSynthEngine::open(bool startDriver)
@@ -67,22 +69,30 @@ bool FluidSynthEngine::open(bool startDriver)
     mSettings = new_fluid_settings();
     fluid_settings_setnum(mSettings, "synth.sample-rate", 44100);
 
-    // Performance Mode (Settings checkbox; auto-on for <=4 logical threads):
-    // crackle on such machines is per-block render time blowing the period
-    // deadline during dense passages, not average CPU. Three levers:
+    // Engine profile (Advanced FluidSynth dialog; auto-Performance for
+    // <=4 logical threads): crackle on such machines is per-block render
+    // time blowing the period deadline during dense passages, not average
+    // CPU. Performance profile levers:
     //  - interpolation 4th-order->linear via fluid_synth_set_interp_method()
     //    below (FluidSynth 2.3.4 has no "synth.interpolation" setting —
     //    setstr on it silently did nothing) — per-voice interpolation cost
-    //  - polyphony cap 256->128 (bounds worst-case voices in one block).
-    //    64/96 were tested and audibly STEAL sustained voices in dense
-    //    passages (notes cut off); 128 showed no stealing in the same test.
+    //  - polyphony cap: 64/96 audibly STEAL sustained voices in dense
+    //    passages (notes cut off; energy collapses to 6-22%); 128 survived
+    //    that test but real songs with long guitar tails still clipped at
+    //    the cap. On the netbook, C0671/6008019 needed ~180+ voices at kick
+    //    hits — 144 stole them (notes cut instantly). 192 and 256 measured
+    //    the SAME cost as 144 on Atom N570 (~11.8ms/block avg, 2-3 over-
+    //    deadline blocks per 2268), so the cap is 256: no stealing, no
+    //    measurable CPU penalty.
     //    On Atom N570 the old settings rendered 13.8ms/block avg with 18
     //    over-deadline blocks/min; the tuned set runs ~9-12ms with ~0.
     //  - cpu-cores = PHYSICAL cores (SMT siblings add barrier sync jitter and
     //    steal cycles from each other; each worker also needs >=8 voices)
-    // Quality mode keeps 4th-order interpolation and logical-core threading.
+    // Quality profile keeps 4th-order interpolation and logical-core threading.
+    // Custom profile applies the FluidSynth.conf values instead (below).
     const int logical = qMax(1, static_cast<int>(std::thread::hardware_concurrency()));
-    const bool weak = mPerformanceModeSet ? mPerformanceMode : (logical <= 4);
+    const EngineProfile profile = engineProfile();
+    const bool weak = profile == EngineProfile::Performance;
     auto physicalCores = [&]() {
         QSet<QString> seen;
         const QDir sys("/sys/devices/system/cpu");
@@ -106,7 +116,7 @@ bool FluidSynthEngine::open(bool startDriver)
     }
     fluid_settings_setint(mSettings, "synth.cpu-cores", cores);
     if (weak)
-        fluid_settings_setint(mSettings, "synth.polyphony", 128);
+        fluid_settings_setint(mSettings, "synth.polyphony", 256);
     const char *interpEnv = std::getenv("LYRICBOX_SYNTH_INTERP");
     if (const char *v = std::getenv("LYRICBOX_SYNTH_POLYPHONY")) {
         int p = std::atoi(v);
@@ -118,6 +128,21 @@ bool FluidSynthEngine::open(bool startDriver)
     // We do our own reverb/chorus later (Part A phase 5); keep dry for now.
     fluid_settings_setint(mSettings, "synth.reverb.active", 0);
     fluid_settings_setint(mSettings, "synth.chorus.active", 0);
+
+    // Custom profile: apply every FluidSynth.conf value (advanced dialog).
+    // Keys FluidSynth itself does not know are silently skipped by type check.
+    if (profile == EngineProfile::Custom) {
+        for (auto it = mAdvanced.constBegin(); it != mAdvanced.constEnd(); ++it) {
+            const QByteArray name = it.key().toLatin1();
+            const QByteArray val = it.value().toLatin1();
+            switch (fluid_settings_get_type(mSettings, name.constData())) {
+                case FLUID_INT_TYPE:  fluid_settings_setint(mSettings, name.constData(), val.toInt()); break;
+                case FLUID_NUM_TYPE:  fluid_settings_setnum(mSettings, name.constData(), val.toDouble()); break;
+                case FLUID_STR_TYPE:  fluid_settings_setstr(mSettings, name.constData(), val.constData()); break;
+                default: break;
+            }
+        }
+    }
 
     mSynth = new_fluid_synth(mSettings);
     if (!mSynth) {

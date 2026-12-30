@@ -66,9 +66,16 @@ public:
     // Audio buffer length (ms, Settings "SynthBuffer"); applied at next open().
     void setBufferMs(int ms);
     int bufferMs();
-    // Performance Mode (Settings checkbox); applied at next open().
+    // Engine profile (Settings -> Advanced FluidSynth dialog radio):
+    // Performance / Quality / Custom; applied at next open().
+    using EngineProfile = FluidSynthEngine::EngineProfile;
+    void setEngineProfile(EngineProfile p);
+    EngineProfile engineProfile();
     void setPerformanceMode(bool on);
     bool performanceMode();
+    // Custom profile values (FluidSynth.conf); applied at next open().
+    void setAdvancedSettings(const QMap<QString, QString> &values);
+    QMap<QString, QString> advancedSettings();
 
     // std::vector<int> size 129
     //      1-128 all intrument

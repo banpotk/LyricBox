@@ -2329,11 +2329,309 @@ Please try again</translation>
     </message>
 </context>
 <context>
+    <name>AdvancedFluidSynthDialog</name>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="6"/>
+        <source>ตั้งค่า FluidSynth ขั้นสูง</source>
+        <translation>Advanced FluidSynth Settings</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="18"/>
+        <source>โหมดการทำงาน:</source>
+        <translation>Engine profile:</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="27"/>
+        <source>ประสิทธิภาพ</source>
+        <translation>Performance</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="34"/>
+        <source>คุณภาพ</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="41"/>
+        <source>กำหนดเอง</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="68"/>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="73"/>
+        <source>FluidSynth Key</source>
+        <translation>FluidSynth Key</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="78"/>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="83"/>
+        <source>Current</source>
+        <translation>Current</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="88"/>
+        <source>Default</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="93"/>
+        <source>Min</source>
+        <translation>Min</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.ui" line="104"/>
+        <source>เลือก "กำหนดเอง" เพื่อแก้ไขค่าในตาราง ค่าที่บันทึกจะถูกนำไปใช้ตอนเปิด Midi Synthesizer ครั้งถัดไป (การเปลี่ยนโหมดขณะเล่นเพลงจะทำให้เพลงหยุดเล่น)</source>
+        <translation>Select "Custom" to edit values in the table. Saved values are applied the next time the MIDI Synthesizer opens (changing the profile while a song is playing will stop playback).</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ระดับเสียงรวม (Gain)</source>
+        <translation>Master gain (Gain)</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนเสียงสูงสุดพร้อมกัน (Polyphony)</source>
+        <translation>Maximum simultaneous voices (Polyphony)</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนเธรดเรนเดอร์ (CPU-cores)</source>
+        <translation>Render threads (CPU-cores)</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>อัตราตัวอย่างเสียง (Sample rate)</source>
+        <translation>Sample rate</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนช่อง MIDI</source>
+        <translation>MIDI channels</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนช่องเสียงสังเคราะห์</source>
+        <translation>Synth audio channels</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนกลุ่มเสียง</source>
+        <translation>Audio groups</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ช่องเอฟเฟกต์เสียง</source>
+        <translation>Effects channels</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>กลุ่มเอฟเฟกต์เสียง</source>
+        <translation>Effects groups</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>เปิดใช้รีเวิร์บในตัว</source>
+        <translation>Built-in reverb on</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>เครื่องยนต์รีเวิร์บ</source>
+        <translation>Reverb engine</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ขนาดห้องรีเวิร์บ</source>
+        <translation>Reverb room size</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>การดูดซับรีเวิร์บ</source>
+        <translation>Reverb damping</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ความกว้างรีเวิร์บ</source>
+        <translation>Reverb width</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ระดับรีเวิร์บ</source>
+        <translation>Reverb level</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>เปิดใช้คอรัสในตัว</source>
+        <translation>Built-in chorus on</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนสายคอรัส</source>
+        <translation>Chorus voices</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ระดับคอรัส</source>
+        <translation>Chorus level</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ความเร็วคอรัส</source>
+        <translation>Chorus speed</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ความลึกคอรัส</source>
+        <translation>Chorus depth</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>โหมดละเอียด (Verbose)</source>
+        <translation>Verbose mode</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>รหัสอุปกรณ์เสียง</source>
+        <translation>Audio device ID</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ความยาวโน้ตต่ำสุด</source>
+        <translation>Minimum note length</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ซาวด์ฟอนต์เริ่มต้น</source>
+        <translation>Default SoundFont</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>โหลดตัวอย่างแบบไดนามิก</source>
+        <translation>Dynamic sample loading</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ไดรเวอร์เสียง</source>
+        <translation>Audio driver</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ขนาดช่วงบัฟเฟอร์ (Period size)</source>
+        <translation>Buffer period size</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>จำนวนช่วงบัฟเฟอร์ (Periods)</source>
+        <translation>Buffer periods</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>รูปแบบตัวอย่างเสียง</source>
+        <translation>Sample format</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ชื่อไฟล์เสียง</source>
+        <translation>Audio file name</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>รูปแบบไฟล์เสียง</source>
+        <translation>Audio file format</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ช่องเสียงขาเข้า</source>
+        <translation>Audio input channels</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ช่องเสียงขาออก</source>
+        <translation>Audio output channels</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>อุปกรณ์ ALSA</source>
+        <translation>ALSA device</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>อุปกรณ์ OSS</source>
+        <translation>OSS device</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ชื่อไคลเอนต์ JACK</source>
+        <translation>JACK client name</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>เชื่อมต่อ JACK อัตโนมัติ</source>
+        <translation>JACK auto-connect</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>อุปกรณ์ PulseAudio</source>
+        <translation>PulseAudio device</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>เซิร์ฟเวอร์ PulseAudio</source>
+        <translation>PulseAudio server</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ชื่อโหนด PipeWire</source>
+        <translation>PipeWire node name</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>หมวด PipeWire</source>
+        <translation>PipeWire media category</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>บทบาท PipeWire</source>
+        <translation>PipeWire media role</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ประเภท PipeWire</source>
+        <translation>PipeWire media type</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>ไดรเวอร์ MIDI</source>
+        <translation>MIDI driver</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>อุปกรณ์ MIDI (ALSA)</source>
+        <translation>MIDI device (ALSA)</translation>
+    </message>
+    <message>
+        <location filename="../Dialogs/AdvancedFluidSynthDialog.cpp"/>
+        <source>แหล่งจับเวลาการเล่น</source>
+        <translation>Playback timing source</translation>
+    </message>
+</context>
+<context>
     <name>SettingsDialog</name>
     <message>
         <location filename="../SettingsDialog.ui" line="19"/>
         <source>ตั้งค่า</source>
         <translation>Settings</translation>
+    </message>
+    <message>
+        <location filename="../SettingsDialog.ui" line="1727"/>
+        <source>ตั้งค่า FluidSynth ขั้นสูง</source>
+        <translation>Advanced FluidSynth Settings</translation>
     </message>
     <message>
         <location filename="../SettingsDialog.ui" line="44"/>

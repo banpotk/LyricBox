@@ -9,12 +9,14 @@
 #include <QStyleFactory>
 #include <QFontDialog>
 #include <QColorDialog>
+#include <QTimer>
 
 #include "Config.h"
 #include "Utils.h"
 #include "Midi/MidiHelper.h"
 #include "Dialogs/MapSoundfontDialog.h"
 #include "Dialogs/MapChannelDialog.h"
+#include "Dialogs/AdvancedFluidSynthDialog.h"
 #include "Dialogs/Equalizer31BandDialog.h"
 #include "Dialogs/Chorus2Dialog.h"
 #include "Dialogs/Reverb2Dialog.h"
@@ -407,10 +409,9 @@ void SettingsDialog::initDeviceTab()
 
     MidiSynthesizer *synth = player->midiSynthesizer();
     ui->chbSynthFx->setChecked(synth->isUseFXRC());
-    // Performance Mode: ค่าบันทึกไว้ถ้ามี ไม่งั้นค่าอัตโนมัติจาก engine (เครื่องอ่อน = ติ๊ก)
-    ui->chbPerformanceMode->setChecked(settings->contains("PerformanceMode")
-                                           ? settings->value("PerformanceMode").toBool()
-                                           : synth->performanceMode());
+    // Engine profile + ค่าขั้นสูง อยู่ใน FluidSynth.conf (โหลดเข้า synth แล้วตอน startup
+    // หรือโหลดซ้ำจากไฟล์ตรงนี้กรณีผู้ใช้แก้ไฟล์เอง) — checkbox โหมดประสิทธิภาพย้ายไปอยู่ใน
+    // ไดอะล็อก "ตั้งค่า FluidSynth ขั้นสูง" แทนแล้ว
 
     // ค่า buffer ที่บันทึกไว้: แสดงทั้ง slider และ spin ให้ตรงกันก่อนต่อสัญญาณ
     {
@@ -425,7 +426,7 @@ void SettingsDialog::initDeviceTab()
 
     connect(ui->chbSynthFx, SIGNAL(toggled(bool)), this, SLOT(onChbUseFXToggled(bool)));
     connect(ui->chbSynthFx, SIGNAL(toggled(bool)), this, SLOT(onChbUseFXToggled(bool)));
-    connect(ui->chbPerformanceMode, SIGNAL(toggled(bool)), this, SLOT(onChbPerformanceModeToggled(bool)));
+    connect(ui->btnAdvancedFluidSynth, &QPushButton::clicked, this, &SettingsDialog::on_btnAdvancedFluidSynth_clicked);
     connect(ui->sliderBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSliderBufferValueChanged(int)));
     connect(ui->spinBuffer, SIGNAL(valueChanged(int)), this, SLOT(onSpinBufferValueChanged(int)));
 }
@@ -947,21 +948,115 @@ void SettingsDialog::onChbUseFXToggled(bool checked)
     settings->setValue("SynthUseFXRC", checked);
 }
 
-void SettingsDialog::onChbPerformanceModeToggled(bool checked)
+// ----- Advanced FluidSynth settings (FluidSynth.conf, alongside LyricBox.conf) -----
+
+static const char *profileKey(FluidSynthEngine::EngineProfile p)
 {
-    MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
-    synth->setPerformanceMode(checked);
-
-    // ค่าใหม่มีผลตอนสร้าง synth เท่านั้น: หยุดเพลงถ้ากำลังเล่น แล้วเปิด synth ใหม่ (แบบแฮนเดิล buffer)
-    if (!mainWin->midiPlayer()->isPlayerStopped())
-        mainWin->stop();
-
-    if (synth->isOpened()) {
-        synth->close();
-        synth->open();
+    switch (p) {
+    case FluidSynthEngine::EngineProfile::Performance: return "performance";
+    case FluidSynthEngine::EngineProfile::Custom:      return "custom";
+    default:                                           return "quality";
     }
+}
 
-    settings->setValue("PerformanceMode", checked);
+static FluidSynthEngine::EngineProfile profileFromKey(const QString &k)
+{
+    if (k == "performance") return FluidSynthEngine::EngineProfile::Performance;
+    if (k == "custom")      return FluidSynthEngine::EngineProfile::Custom;
+    return FluidSynthEngine::EngineProfile::Quality;
+}
+
+void SettingsDialog::loadFluidSynthConf(MidiSynthesizer *synth)
+{
+    QSettings fs(CONFIG_FLUIDSYNTH_FILE_PATH, QSettings::IniFormat);
+    fs.beginGroup("FluidSynth");
+    if (fs.contains("EngineProfile"))
+        synth->setEngineProfile(profileFromKey(fs.value("EngineProfile").toString()));
+    QMap<QString, QString> values;
+    for (const QString &k : fs.childKeys()) {
+        if (k != "EngineProfile")
+            values.insert(k, fs.value(k).toString());
+    }
+    fs.endGroup();
+    synth->setAdvancedSettings(values);
+}
+
+bool SettingsDialog::saveFluidSynthConf(MidiSynthesizer *synth)
+{
+    QSettings fs(CONFIG_FLUIDSYNTH_FILE_PATH, QSettings::IniFormat);
+    fs.beginGroup("FluidSynth");
+    fs.remove("");
+    fs.setValue("EngineProfile", profileKey(synth->engineProfile()));
+    for (auto it = synth->advancedSettings().constBegin();
+         it != synth->advancedSettings().constEnd(); ++it)
+        fs.setValue(it.key(), it.value());
+    fs.endGroup();
+    fs.sync();
+    return fs.status() == QSettings::NoError;
+}
+
+void SettingsDialog::on_btnAdvancedFluidSynth_clicked()
+{
+    // Re-entry guard: a stale/queued click on this button must not open a
+    // second dialog while one is already up (symptom: dialog closes then
+    // immediately reappears, needing a second close).
+    static bool sAdvancedOpen = false;
+    if (sAdvancedOpen)
+        return;
+    sAdvancedOpen = true;
+
+    // Disconnect the button while the dialog runs so no queued click can
+    // re-trigger this slot the moment exec() returns.
+    disconnect(ui->btnAdvancedFluidSynth, &QPushButton::clicked, this,
+               &SettingsDialog::on_btnAdvancedFluidSynth_clicked);
+
+    MidiSynthesizer *synth = mainWin->midiPlayer()->midiSynthesizer();
+    loadFluidSynthConf(synth); // โหลดล่าสุดจากไฟล์ (กรณีแก้ไฟล์เอง)
+
+    FluidSynthEngine::EngineProfile newProfile = synth->engineProfile();
+    QMap<QString, QString> newValues = synth->advancedSettings();
+    int result = QDialog::Rejected;
+    {
+        AdvancedFluidSynthDialog dlg(this);
+        // ค่าที่บันทึกต้องถูกใส่ก่อนเลือกโหมด ไม่งั้น refreshCurrentValues() จาก radio จะทับค่ากำหนดเองทิ้ง
+        dlg.setValues(synth->advancedSettings());
+        dlg.setProfile(synth->engineProfile());
+        result = dlg.exec();
+        if (result == QDialog::Accepted) {
+            newProfile = dlg.profile();
+            newValues = dlg.values();
+        }
+    } // dlg destroyed here, before any post-processing
+
+    // Reconnect only after the dialog is gone.
+    connect(ui->btnAdvancedFluidSynth, &QPushButton::clicked, this,
+            &SettingsDialog::on_btnAdvancedFluidSynth_clicked);
+    sAdvancedOpen = false;
+
+    if (result != QDialog::Accepted)
+        return;
+
+    const bool changed = newProfile != synth->engineProfile()
+                         || newValues != synth->advancedSettings();
+    if (!changed)
+        return;
+
+    synth->setEngineProfile(newProfile);
+    synth->setAdvancedSettings(newValues);
+    saveFluidSynthConf(synth);
+    // คุ้นเคยจาก LyricBox.conf: คีย์เก่า PerformanceMode ไม่ใช้แล้ว (profile อยู่ใน FluidSynth.conf แทน)
+    settings->remove("PerformanceMode");
+
+    // Defer stop/reopen to the next event-loop turn so nothing in this
+    // click's call stack can be mistaken for a fresh button press.
+    QTimer::singleShot(0, this, [this, synth] {
+        if (!mainWin->midiPlayer()->isPlayerStopped())
+            mainWin->stop();
+        if (synth->isOpened()) {
+            synth->close();
+            synth->open();
+        }
+    });
 }
 
 void SettingsDialog::onSliderBufferValueChanged(int value)

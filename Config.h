@@ -17,6 +17,7 @@
 #define CONFIG_DIR_PATH         ALL_DATA_DIR_PATH + "/Config"
 #define CONFIG_APP_FILE_PATH    CONFIG_DIR_PATH + "/LyricBox.conf"
 #define CONFIG_SYNTH_FILE_PATH  CONFIG_DIR_PATH + "/SynthMixer.conf"
+#define CONFIG_FLUIDSYNTH_FILE_PATH CONFIG_DIR_PATH + "/FluidSynth.conf"
 
 
 #define LYRICBOX_PLAYLIST_FILTER_TEXT  "LyricBox playlist file (*.handypl)"
