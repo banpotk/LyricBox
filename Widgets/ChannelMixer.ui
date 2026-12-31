@@ -56,13 +56,13 @@
       <widget class="ChMx" name="ch1" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -75,13 +75,13 @@
       <widget class="ChMx" name="ch2" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -94,13 +94,13 @@
       <widget class="ChMx" name="ch3" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -113,13 +113,13 @@
       <widget class="ChMx" name="ch4" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -132,13 +132,13 @@
       <widget class="ChMx" name="ch5" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -151,13 +151,13 @@
       <widget class="ChMx" name="ch6" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -170,13 +170,13 @@
       <widget class="ChMx" name="ch7" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -189,13 +189,13 @@
       <widget class="ChMx" name="ch8" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -208,13 +208,13 @@
       <widget class="ChMx" name="ch9" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -227,13 +227,13 @@
       <widget class="ChMx" name="ch10" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -246,13 +246,13 @@
       <widget class="ChMx" name="ch11" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -265,13 +265,13 @@
       <widget class="ChMx" name="ch12" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -284,13 +284,13 @@
       <widget class="ChMx" name="ch13" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -303,13 +303,13 @@
       <widget class="ChMx" name="ch14" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -322,13 +322,13 @@
       <widget class="ChMx" name="ch15" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -341,13 +341,13 @@
       <widget class="ChMx" name="ch16" native="true">
        <property name="minimumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>122</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>64</width>
+         <width>47</width>
          <height>16777215</height>
         </size>
        </property>
@@ -368,16 +368,16 @@
        <set>Qt::AlignLeft</set>
       </property>
       <property name="spacing">
-       <number>6</number>
+       <number>3</number>
       </property>
       <property name="leftMargin">
-       <number>4</number>
+       <number>2</number>
       </property>
       <property name="topMargin">
        <number>1</number>
       </property>
       <property name="rightMargin">
-       <number>4</number>
+       <number>2</number>
       </property>
       <property name="bottomMargin">
        <number>1</number>
@@ -385,7 +385,7 @@
       <item>
        <layout class="QHBoxLayout" name="horizontalLayout_2">
         <property name="spacing">
-         <number>4</number>
+         <number>2</number>
         </property>
         <item>
          <widget class="QLabel" name="label">
@@ -398,7 +398,7 @@
          <widget class="ChMxComboBox" name="cbCh">
           <property name="minimumSize">
            <size>
-            <width>51</width>
+            <width>40</width>
             <height>0</height>
            </size>
           </property>
@@ -495,7 +495,7 @@
       <item>
        <layout class="QHBoxLayout" name="horizontalLayout_3">
         <property name="spacing">
-         <number>4</number>
+         <number>2</number>
         </property>
         <item>
          <widget class="QLabel" name="label_2">
@@ -508,7 +508,7 @@
          <widget class="ChMxComboBox" name="cbInts">
           <property name="minimumSize">
            <size>
-            <width>201</width>
+            <width>105</width>
             <height>0</height>
            </size>
           </property>
@@ -519,7 +519,10 @@
            <number>14</number>
           </property>
           <property name="sizeAdjustPolicy">
-           <enum>QComboBox::SizeAdjustPolicy::AdjustToContents</enum>
+           <enum>QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon</enum>
+          </property>
+          <property name="minimumContentsLength">
+           <number>12</number>
           </property>
          </widget>
         </item>
@@ -547,13 +550,13 @@
          <widget class="QDial" name="dialPan">
           <property name="minimumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
           <property name="maximumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
@@ -598,13 +601,13 @@
          <widget class="QDial" name="dialReverb">
           <property name="minimumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
           <property name="maximumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
@@ -649,13 +652,13 @@
          <widget class="QDial" name="dialChorus">
           <property name="minimumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
           <property name="maximumSize">
            <size>
-            <width>31</width>
+            <width>25</width>
             <height>31</height>
            </size>
           </property>
@@ -699,6 +702,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="chbLockAllVolumes">
+        <property name="focusPolicy">
+         <enum>Qt::FocusPolicy::NoFocus</enum>
+        </property>
+        <property name="text">
+         <string>ล็อกเสียงทั้งหมด</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="btnSettingVu">
         <property name="minimumSize">
          <size>
@@ -733,8 +746,33 @@
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QPushButton" name="btnResetVolumes">
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>26</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>16777215</width>
+          <height>26</height>
+         </size>
+        </property>
+        <property name="focusPolicy">
+         <enum>Qt::FocusPolicy::NoFocus</enum>
+        </property>
+        <property name="toolTip">
+         <string>ตั้งระดับเสียงทุกช่องเป็น 100</string>
+        </property>
+        <property name="text">
+         <string>Reset</string>
+        </property>
+       </widget>
+      </item>
      </layout>
-    </widget>
+     </widget>
    </item>
   </layout>
  </widget>

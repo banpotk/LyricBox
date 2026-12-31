@@ -294,7 +294,7 @@
     <message>
         <location filename="../Widgets/ChannelMixer.ui" line="687"/>
         <source>ปิดเสียงร้อง</source>
-        <translation>Mute vocals</translation>
+        <translation>Mute voice</translation>
     </message>
     <message>
         <location filename="../Widgets/ChannelMixer.ui" line="697"/>
@@ -302,9 +302,29 @@
         <translation>Lock</translation>
     </message>
     <message>
+        <location filename="../Widgets/ChannelMixer.ui" line="707"/>
+        <source>ล็อกเสียงทั้งหมด</source>
+        <translation>Lock all</translation>
+    </message>
+    <message>
         <location filename="../Widgets/ChannelMixer.ui" line="719"/>
         <source>ตั้งค่า LED Meter</source>
         <translation>LED Meter settings</translation>
+    </message>
+    <message>
+        <location filename="../Widgets/ChannelMixer.cpp" line="444"/>
+        <source>ตั้งค่า LED Meter (ช่องสัญญาณมิกเซอร์)</source>
+        <translation>LED Meter settings (mixer channels)</translation>
+    </message>
+    <message>
+        <location filename="../Widgets/ChannelMixer.ui" line="754"/>
+        <source>ตั้งระดับเสียงทุกช่องเป็น 100</source>
+        <translation>Set all channel volumes to 100</translation>
+    </message>
+    <message>
+        <location filename="../Widgets/ChannelMixer.ui" line="757"/>
+        <source>Reset</source>
+        <translation>Reset</translation>
     </message>
     <message>
         <location filename="../Widgets/ChannelMixer.cpp" line="232"/>

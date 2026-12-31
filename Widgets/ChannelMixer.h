@@ -37,6 +37,7 @@ public:
 
     bool isMuteVoice();
     void setMuteVoice(bool mute);
+    void retranslate();
 
 public slots:
     void showDeTail(int ch);
@@ -63,11 +64,16 @@ private slots:
     void setPanToolTip(int value);
 
     void onChbMuteVoiceToggled(bool checked);
+    void onCbChChanged(int index);
     void onChbLockToggled(bool checked);
+    void onChbLockAllVolumesToggled(bool checked);
 
     void onBtnSettingVuClicked();
+    void onBtnResetVolumesClicked();
 
 private:
+    void saveVuSettings();
+
     Ui::ChannelMixer *ui;
 
     MidiPlayer *player;

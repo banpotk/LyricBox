@@ -1842,6 +1842,7 @@ void MainWindow::changeEvent(QEvent *event)
 {
     if (event->type() == QEvent::LanguageChange) {
         ui->retranslateUi(this);
+        ui->chMix->retranslate();
     }
     QMainWindow::changeEvent(event);
 }

@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>43</width>
+    <width>47</width>
     <height>122</height>
    </rect>
   </property>
@@ -97,13 +97,13 @@ border-radius: 2px;
       <widget class="QPushButton" name="btnMute">
        <property name="minimumSize">
         <size>
-         <width>29</width>
+         <width>23</width>
          <height>17</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>29</width>
+         <width>23</width>
          <height>17</height>
         </size>
        </property>
@@ -119,13 +119,13 @@ border-radius: 2px;
       <widget class="QPushButton" name="btnSolo">
        <property name="minimumSize">
         <size>
-         <width>29</width>
+         <width>23</width>
          <height>17</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>29</width>
+         <width>23</width>
          <height>17</height>
         </size>
        </property>
@@ -170,13 +170,13 @@ border-radius: 2px;
       <widget class="LEDVu" name="vuBar">
        <property name="minimumSize">
         <size>
-         <width>24</width>
+         <width>12</width>
          <height>60</height>
         </size>
        </property>
        <property name="maximumSize">
         <size>
-         <width>24</width>
+         <width>12</width>
          <height>16777215</height>
         </size>
        </property>

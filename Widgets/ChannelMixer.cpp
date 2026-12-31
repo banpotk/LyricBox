@@ -92,8 +92,10 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
     ui->cbInts->addItems(MidiHelper::GMInstrumentNumberNames());
 
     connect(ui->cbCh, SIGNAL(currentIndexChanged(int)), this, SLOT(showDeTail(int)));
+    connect(ui->cbCh, SIGNAL(currentIndexChanged(int)), this, SLOT(onCbChChanged(int)));
     connect(ui->chbMuteVoice, SIGNAL(toggled(bool)), this, SLOT(onChbMuteVoiceToggled(bool)));
     connect(ui->chbLock, SIGNAL(toggled(bool)), this, SLOT(onChbLockToggled(bool)));
+    connect(ui->chbLockAllVolumes, SIGNAL(toggled(bool)), this, SLOT(onChbLockAllVolumesToggled(bool)));
 
     connect(ui->cbInts, SIGNAL(activated(int)), this, SLOT(onCbIntsActivated(int)));
     connect(ui->dialPan, SIGNAL(valueChanged(int)), this, SLOT(onDialPanValueChanged(int)));
@@ -101,6 +103,7 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
     connect(ui->dialChorus, SIGNAL(valueChanged(int)), this, SLOT(onDialChorusValueChanged(int)));
 
     connect(ui->btnSettingVu, SIGNAL(clicked()), this, SLOT(onBtnSettingVuClicked()));
+    connect(ui->btnResetVolumes, SIGNAL(clicked()), this, SLOT(onBtnResetVolumesClicked()));
 
     // แถวล่าง: เอาเส้นกรอบของแต่ละ control ออก ให้ control ลอยบนพื้นของแถบข้อมูล
     // (stylesheet จากเฟรมแม่ไม่ทะลุถึง control ลูกในสไตล์ Fusion จึงต้องใส่ตรงตัว control เอง)
@@ -123,8 +126,9 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
                             " QCheckBox::indicator:hover { border: 1px solid rgb(255, 255, 255); }";
     ui->chbMuteVoice->setStyleSheet(checkSheet);
     ui->chbLock->setStyleSheet(checkSheet);
+    ui->chbLockAllVolumes->setStyleSheet(checkSheet);
     // กำกับพาเลตต์ตัวอักษรเป็นสีสว่างด้วย เผื่อบางสไตล์ไม่ใช้สีตัวอักษรจาก stylesheet
-    for (QCheckBox *cb : { ui->chbMuteVoice, ui->chbLock }) {
+    for (QCheckBox *cb : { ui->chbMuteVoice, ui->chbLock, ui->chbLockAllVolumes }) {
         QPalette pal = cb->palette();
         pal.setColor(QPalette::Text, QColor(240, 240, 240));
         pal.setColor(QPalette::WindowText, QColor(240, 240, 240));
@@ -132,24 +136,30 @@ ChannelMixer::ChannelMixer(QWidget *parent) :
         cb->setPalette(pal);
     }
     ui->btnSettingVu->setStyleSheet("border: none; background: transparent;");
+    ui->btnResetVolumes->setStyleSheet("border: 1px solid rgb(140, 140, 140); border-radius: 3px;"
+                                       " background: transparent; color: rgb(240, 240, 240);"
+                                       " padding: 2px 4px;");
+}
+
+void ChannelMixer::saveVuSettings()
+{
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    LEDVu *vu = ui->ch1->vuBar();
+
+    st.setValue("ChMixVuBgColor", vu->backgroundColor().name());
+    st.setValue("ChMixVuColorOn1", vu->ledColorOn1().name());
+    st.setValue("ChMixVuColorOn2", vu->ledColorOn2().name());
+    st.setValue("ChMixVuColorOn3", vu->ledColorOn3().name());
+    st.setValue("ChMixVuColorOff1", vu->ledColorOff1().name());
+    st.setValue("ChMixVuColorOff2", vu->ledColorOff2().name());
+    st.setValue("ChMixVuColorOff3", vu->ledColorOff3().name());
+    st.setValue("ChMixVuShowPeakHold", vu->isShowPeakHold());
+    st.setValue("ChMixVuPeakHoldMs", vu->peakHoldMs());
 }
 
 ChannelMixer::~ChannelMixer()
 {
-    { // setting vu
-        QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
-        LEDVu *vu = ui->ch1->vuBar();
-
-        st.setValue("ChMixVuBgColor", vu->backgroundColor().name());
-        st.setValue("ChMixVuColorOn1", vu->ledColorOn1().name());
-        st.setValue("ChMixVuColorOn2", vu->ledColorOn2().name());
-        st.setValue("ChMixVuColorOn3", vu->ledColorOn3().name());
-        st.setValue("ChMixVuColorOff1", vu->ledColorOff1().name());
-        st.setValue("ChMixVuColorOff2", vu->ledColorOff2().name());
-        st.setValue("ChMixVuColorOff3", vu->ledColorOff3().name());
-        st.setValue("ChMixVuShowPeakHold", vu->isShowPeakHold());
-        st.setValue("ChMixVuPeakHoldMs", vu->peakHoldMs());
-    }
+    saveVuSettings();
 
     chs.clear();
     delete ui;
@@ -180,6 +190,17 @@ void ChannelMixer::setPlayer(MidiPlayer *p)
     connect(player, SIGNAL(loaded()), this, SLOT(onPlayerLoaded()));
     connect(player, SIGNAL(sendedEvent(MidiEvent*)),
             this, SLOT(onPlayerPlayingEvent(MidiEvent*)));
+
+    { // คืนค่า option ที่บันทึกไว้ใน config
+        QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+        setMuteVoice(st.value("ChMixMuteVoice", false).toBool());
+        ui->cbCh->setCurrentIndex(qBound(0, st.value("ChMixChannel", 0).toInt(), ui->cbCh->count() - 1));
+        // ล็อกเสียงทั้งหมด: ตั้งแค่ช่องติ๊กไว้ก่อน การล็อกจริงเกิดใน onPlayerLoaded
+        // หลังโหลดเพลงกำหนดระดับเริ่มต้นแล้ว (ไม่งั้นจะล็อกค่าเริ่มต้น 127 ของ Channel)
+        disconnect(ui->chbLockAllVolumes, SIGNAL(toggled(bool)), this, SLOT(onChbLockAllVolumesToggled(bool)));
+        ui->chbLockAllVolumes->setChecked(st.value("ChMixLockAllVolumes", false).toBool());
+        connect(ui->chbLockAllVolumes, SIGNAL(toggled(bool)), this, SLOT(onChbLockAllVolumesToggled(bool)));
+    }
 }
 
 void ChannelMixer::peak(int ch, int value)
@@ -240,9 +261,12 @@ void ChannelMixer::showDeTail(int ch)
 
 void ChannelMixer::onPlayerLoaded()
 {
-    for (ChMx *c : chs) {
-        c->setSliderValue(100);
+    // ช่องที่ล็อคระดับเสียงไว้จะคงค่าเดิมข้ามเพลง (MidiPlayer::load) — สไลเดอร์ต้องแสดงค่านั้น ไม่ใช่ 100 เสมอ
+    for (int i = 0; i < chs.size(); i++) {
+        chs[i]->setSliderValue(player->midiChannel()[i].volume());
     }
+    if (ui->chbLockAllVolumes->isChecked())
+        onChbLockAllVolumesToggled(true);
     showDeTail(ui->cbCh->currentIndex());
 }
 
@@ -362,7 +386,7 @@ void ChannelMixer::onDialReverbValueChanged(int value)
         return;
 
     player->setReverb(ui->cbCh->currentIndex(), value);
-    ui->dialReverb->setToolTip("เสียงก้อง  " + QString::number(value));
+    ui->dialReverb->setToolTip(tr("เสียงก้อง  %1").arg(value));
     QToolTip::showText(QCursor::pos(), ui->dialReverb->toolTip());
 }
 
@@ -372,7 +396,7 @@ void ChannelMixer::onDialChorusValueChanged(int value)
         return;
 
     player->setChorus(ui->cbCh->currentIndex(), value);
-    ui->dialChorus->setToolTip("เสียงประสาน  " + QString::number(value));
+    ui->dialChorus->setToolTip(tr("เสียงประสาน  %1").arg(value));
     QToolTip::showText(QCursor::pos(), ui->dialChorus->toolTip());
 }
 
@@ -393,7 +417,15 @@ void ChannelMixer::setPanToolTip(int value)
 
 void ChannelMixer::onChbMuteVoiceToggled(bool checked)
 {
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    st.setValue("ChMixMuteVoice", checked);
     setMuteVoice(checked);
+}
+
+void ChannelMixer::onCbChChanged(int index)
+{
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    st.setValue("ChMixChannel", index);
 }
 
 void ChannelMixer::onChbLockToggled(bool checked)
@@ -409,9 +441,37 @@ void ChannelMixer::onBtnSettingVuClicked()
         vus.append(cm->vuBar());
 
     SettingVuDialog dlg(this, vus);
-    dlg.setWindowTitle("ตั้งค่า LED Meter (ช่องสัญญาณมิกเซอร์)");
+    dlg.setWindowTitle(tr("ตั้งค่า LED Meter (ช่องสัญญาณมิกเซอร์)"));
     dlg.setModal(true);
     dlg.adjustSize();
     dlg.setFixedSize(dlg.size());
     dlg.exec();
+
+    saveVuSettings();
+}
+
+void ChannelMixer::onBtnResetVolumesClicked()
+{
+    for (int i = 0; i < chs.size(); i++) {
+        chs[i]->setSliderValue(100);
+        if (player != nullptr)
+            player->setVolume(i, 100);
+    }
+}
+
+void ChannelMixer::onChbLockAllVolumesToggled(bool checked)
+{
+    QSettings st(CONFIG_APP_FILE_PATH, QSettings::IniFormat);
+    st.setValue("ChMixLockAllVolumes", checked);
+
+    if (player == nullptr)
+        return;
+
+    for (int i = 0; i < 16; i++)
+        player->setLockVolume(i, checked);
+}
+
+void ChannelMixer::retranslate()
+{
+    ui->retranslateUi(this);
 }
